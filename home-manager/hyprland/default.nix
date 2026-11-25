@@ -22,8 +22,8 @@ in {
       };
 
       packages = with pkgs; [
-        # hyprland shader switcher
-        hyprshade
+        # color temperature (SUPER+CTRL+a/s/d in keybinds.nix)
+        gammastep
 
         # clipboard history
         cliphist
@@ -183,10 +183,13 @@ in {
         { match.class = "fl64.exe"; float = true; }
         { match.class = "blender"; float = true; min_size = "1280 720"; }
         { match.class = "anki"; float = true; }
+        # Bevy/winit apps on Wayland don't set a class by default, so title
+        # is the only thing to match on - add one entry per project title.
+        { match.title = "orime"; float = true; }
         # 9:16 portrait, height = 10% less than 1440 (1296), width = 1296 * 9/16
         { match.class = "(?i)zathura"; float = true; center = true; size = "729 1296"; }
         { match.class = "SnekStudio"; decorate = false; }
-        { match.class = "steam_app_3655784451"; float = true; }
+        { match.class = "steam_app_3698596395"; float = true; } # VSeeFace
         # primary-password / http-auth prompt popup - float instead of tiling
         { match.class = "librewolf"; match.title = "(?i)(password|authentication required)"; float = true; center = true; }
         # do not idle while watching videos

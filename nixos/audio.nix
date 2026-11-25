@@ -180,6 +180,45 @@
       { _args = ["LD_LIBRARY_PATH" "${pkgs.pipewire.jack}/lib"]; }
     ];
 
+    # The CPU/scheduling protections above guard against *starvation*
+    # (something else stealing the isolated core). They don't catch the
+    # other failure mode: pipewire-pulse alive, RT-priority, visibly
+    # running - but livelocked and never servicing its own IPC socket
+    # (confirmed 2026-11-12: survived SIGTERM, only SIGKILL worked). A
+    # CPU-hog watchdog like das_watchdog wouldn't trigger on that, since
+    # it wasn't pegged at 100% the whole time, just unresponsive. Poll the
+    # actual symptom (can pactl get an answer at all) instead, and recover
+    # with a raw signal rather than `systemctl`/D-Bus - that path was
+    # itself sluggish during the incident, same root contention.
+    systemd.user.services.pipewire-pulse-watchdog = {
+      description = "Force-restart pipewire-pulse if it stops answering its own socket";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.writeShellScript "pipewire-pulse-watchdog" ''
+          if ! ${lib.getExe' pkgs.coreutils "timeout"} 3 ${lib.getExe' pkgs.pulseaudio "pactl"} info >/dev/null 2>&1; then
+            ${pkgs.util-linux}/bin/logger "pipewire-pulse-watchdog: pactl unresponsive, force-killing pipewire-pulse for respawn"
+            ${pkgs.procps}/bin/pkill -9 -x pipewire-pulse || true
+            # The server recovers on its own (systemd respawns it), but any
+            # client that already had a stream open against the killed
+            # instance (browsers especially) won't notice and recreate it -
+            # that's what actually shows up as "audio stuck". Surface this
+            # immediately instead of leaving it to be discovered later, so
+            # the affected app can just be reloaded/restarted right away.
+            ${lib.getExe' pkgs.libnotify "notify-send"} -u critical "Audio server restarted" \
+              "pipewire-pulse was unresponsive and got force-restarted. Reload/restart any app with stuck audio (browser tabs especially)."
+          fi
+        ''}";
+      };
+    };
+    systemd.user.timers.pipewire-pulse-watchdog = {
+      description = "Check pipewire-pulse responsiveness periodically";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnActiveSec = "30s";
+        OnUnitActiveSec = "30s";
+      };
+    };
+
     custom.persist.home.directories = [
       ".config/rncbc.org"
       ".local/share/easyeffects"

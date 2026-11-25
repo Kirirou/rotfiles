@@ -20,7 +20,12 @@ in
 
       -- exec
       hl.bind("SUPER + Return", hl.dsp.exec_cmd("${lib.getExe pkgs.kitty}"))
-      hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("rofi -show drun"))
+      -- -normal-window: rofi defaults to a layer-shell surface on Wayland,
+      -- which has a known keyboard-focus race when there's no existing
+      -- focused window to hand off from (exactly the empty-workspace
+      -- symptom) - this forces it back to a regular toplevel window,
+      -- which Hyprland's normal focus-on-map logic handles reliably.
+      hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("rofi -normal-window -show drun"))
       -- kill
       hl.bind("SUPER + BackSpace", hl.dsp.window.close())
       hl.bind("SUPER + CTRL + BackSpace", hl.dsp.exec_cmd("hyprctl kill"))
@@ -29,13 +34,19 @@ in
       hl.bind("SUPER + b", hl.dsp.exec_cmd("nemo ~/Downloads"))
       -- exit hyprland
       hl.bind("SUPER + CTRL + 5", hl.dsp.exit())
-      hl.bind("SUPER + CTRL + Return", hl.dsp.exec_cmd("rofi -show power-menu -font \"${config.custom.fonts.monospace} 14\" -modi power-menu:rofi-power-menu"))
+      hl.bind("SUPER + CTRL + Return", hl.dsp.exec_cmd("rofi -normal-window -show power-menu -font \"${config.custom.fonts.monospace} 14\" -modi power-menu:rofi-power-menu"))
       -- reset monitors
       hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("hypr-monitors"))
-      -- lighting
-      hl.bind("SUPER + CTRL + a", hl.dsp.exec_cmd("hyprshade on blue-light-filter"))
-      hl.bind("SUPER + CTRL + s", hl.dsp.exec_cmd("hyprshade off"))
-      hl.bind("SUPER + CTRL + d", hl.dsp.exec_cmd("hyprshade on blue-light-filter2"))
+      -- lighting: gammastep uses the wlr-gamma-control-v1 protocol (real
+      -- compositor-level gamma adjustment), not a GLSL post-process hack -
+      -- same approach as Mango's identical binds in mango/default.nix.
+      -- gammastep never exits on its own once it has the gamma-control
+      -- resource (confirmed via direct testing), so every bind kills any
+      -- existing instance first - otherwise two gammastep processes would
+      -- fight over the same resource on a second press.
+      hl.bind("SUPER + CTRL + a", hl.dsp.exec_cmd("sh -c 'pkill gammastep; exec ${lib.getExe pkgs.gammastep} -O 3000'"))
+      hl.bind("SUPER + CTRL + s", hl.dsp.exec_cmd("pkill gammastep"))
+      hl.bind("SUPER + CTRL + d", hl.dsp.exec_cmd("sh -c 'pkill gammastep; exec ${lib.getExe pkgs.gammastep} -O 2000'"))
       -- focus
       hl.bind("SUPER + h", hl.dsp.focus({ direction = "left" }))
       hl.bind("SUPER + l", hl.dsp.focus({ direction = "right" }))
@@ -95,7 +106,7 @@ in
       hl.bind("SUPER + SHIFT + f", hl.dsp.window.fullscreen_state({ internal = -1, client = 2 }))
       -- floating / sticky
       hl.bind("SUPER + g", hl.dsp.window.float({ action = "toggle" }))
-      hl.bind("SUPER + CTRL + s", hl.dsp.window.pin())
+      hl.bind("SUPER + CTRL + p", hl.dsp.window.pin())
       -- focus monitor
       hl.bind("SUPER + CTRL + l", hl.dsp.focus({ monitor = "DP-3" }))
       hl.bind("SUPER + CTRL + h", hl.dsp.focus({ monitor = "DP-2" }))

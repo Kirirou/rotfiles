@@ -21,7 +21,7 @@ no=''
 
 # Rofi CMD
 rofi_cmd() {
-	rofi -dmenu \
+	rofi -normal-window -dmenu \
 		-p "Goodbye ${USER}" \
 		-mesg "Uptime: $uptime" \
 		-theme @theme@
@@ -29,7 +29,7 @@ rofi_cmd() {
 
 # Confirmation CMD
 confirm_cmd() {
-	rofi -dmenu \
+	rofi -normal-window -dmenu \
 		-p 'Confirmation' \
 		-mesg 'Are you Sure?' \
 		-theme "$HOME/.cache/wallust/rofi-power-menu-confirm.rasi"

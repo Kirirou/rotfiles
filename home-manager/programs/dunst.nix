@@ -19,7 +19,7 @@ in
         logfile = "${config.xdg.cacheHome}/dunst.log";
         browser = "brave -new-tab";
         corner_radius = 8;
-        dmenu = "rofi -p dunst:";
+        dmenu = "rofi -normal-window -p dunst:";
         ellipsize = "end";
         follow = "mouse";
         font = "${config.custom.fonts.regular} Regular 12";

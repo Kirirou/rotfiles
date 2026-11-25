@@ -120,24 +120,54 @@ lib.mkIf config.custom.llm.enable {
     settings = {
       host = "0.0.0.0";
       port = 8000;
-      # Same GGUF SillyTavern was already pointing Ollama at (Q8_0, ~24GB).
       # Pulled fresh via llama-server's own HF downloader rather than reading
       # Ollama's blob store directly, so it lands in LLAMA_CACHE instead of
       # Ollama's layout - see custom.persist below for where that actually lives.
+      #
+      # Dropped from Q8_0 (25.05GB) to Q4_K_M (14.33GB): Q8_0 measured
+      # tg = 0.18 t/s via the service's own print_timing log, >5x below the
+      # 1 t/s floor, because most of a 25GB GGUF doesn't fit this 8GB 3060
+      # Ti and spills to CPU RAM. Q4_K_M is the first quant small enough
+      # that `auto` below has a realistic shot at putting most layers back
+      # on GPU, while staying the highest-quality option in that size
+      # bracket (vs Q4_K_S/IQ4_XS). If measured tg after rebuild is still
+      # <1 t/s, fall back in order to:
+      #   TheDrummer_Cydonia-24B-v4.1-Q4_K_S.gguf   (13.55GB)
+      #   TheDrummer_Cydonia-24B-v4.1-IQ4_XS.gguf   (12.76GB)
+      # re-measuring each time - don't jump to Q5_K_M/Q6_K instead, the
+      # VRAM budget math (KV cache + CUDA overhead already leaves only
+      # ~5GB for weights at ctx-size=16384) rules those out as starting
+      # points. Conversely, if Q4_K_M clears the floor with large margin,
+      # that's the point to try trading speed back for quality via Q5_K_M
+      # instead - cost isn't the constraint here, only the 1 t/s floor is.
       hf-repo = "bartowski/TheDrummer_Cydonia-24B-v4.1-GGUF";
-      hf-file = "TheDrummer_Cydonia-24B-v4.1-Q8_0.gguf";
-      ctx-size = 20480; # matches SillyTavern's configured max_context
+      hf-file = "TheDrummer_Cydonia-24B-v4.1-Q4_K_M.gguf";
+      # Was 20480, then dropped to 16384 to match the old (pre-WI-split,
+      # pre-Vectors) preset max_length exactly. That turned out to be too
+      # tight: enabling Vectors retrieval, splitting bundled WI entries
+      # into individuals, and injecting Story Tracker's long-term-memory
+      # titles all added real prompt overhead on top of chat history -
+      # confirmed live request hit 19760 tokens against the 16384 cap
+      # ("request exceeds available context size" from SillyTavern).
+      # 24576 gives real margin above that, not just enough to cover
+      # today's specific number, since WI/Vectors/long-term-memory
+      # content only grows as the campaign continues. Keep the TextGen
+      # preset's max_length in sync with this value - see
+      # /var/lib/SillyTavern/data/default-user/TextGen Settings/.
+      ctx-size = 24576;
       # llama-server's --parallel defaults to "auto" (picked 4 on this box),
       # which reserves KV cache for 4 concurrent full-context slots even
       # though SillyTavern only ever drives one request at a time. On an
       # 8GB card that's already spilling most of a 24B model to CPU, that's
       # 3x wasted VRAM reservation for parallelism nobody uses. Pin it to 1.
       parallel = 1;
-      # 24GB of Q8 weights on an 8GB 3060 Ti: "auto" (the llama-server
-      # default) fits as many layers as VRAM allows and spills the rest to
-      # CPU, same tradeoff Ollama was already making (see its KV cache
-      # comment above) - just via a backend that doesn't eat the repetition
-      # penalty doing it.
+      # "auto" (the llama-server default) fits as many layers as the
+      # now-smaller Q4_K_M model + 16384-ctx KV cache allow into 8GB and
+      # spills the rest to CPU. Check `nvidia-smi` free VRAM after a
+      # rebuild (was 899MiB free at the old Q8_0/ctx=20480 combo, i.e.
+      # already maxed) - if there's real headroom left at the new
+      # quant/ctx, consider pinning an explicit tested integer instead of
+      # "auto" for reproducibility.
       n-gpu-layers = "auto";
       flash-attn = "on";
       cache-type-k = "q8_0";
@@ -177,6 +207,35 @@ lib.mkIf config.custom.llm.enable {
     "L+ /var/cache/llama-cpp - - - - private/llama-cpp"
     "L+ /var/lib/llama-cpp - - - - private/llama-cpp"
   ];
+
+  # The tmpfiles rule above only fires once, at generic system-activation
+  # time - but confirmed (2026-11-16, `nixos-rebuild switch`) it still
+  # wasn't enough: CACHE_DIRECTORY failed with /var/cache/private back at
+  # 0755 even though both this rule and upstream systemd's own
+  # /etc/tmpfiles.d/systemd.conf agree it should be 0700. llama-cpp is the
+  # only DynamicUser+CacheDirectory service on this host, and systemd's own
+  # internal provisioning for that combination re-touches the shared
+  # /var/cache/private vault every time *this specific service* (re)starts -
+  # a generic one-shot-at-activation tmpfiles rule can't win a race against
+  # something that re-fires on every restart of the unit it's meant to
+  # protect. `install -d` (create-or-fix-mode-if-exists, unlike `d` tmpfiles
+  # which only applies at tmpfiles-run time) ordered directly before
+  # llama-cpp's own start closes that race regardless of what reset it in
+  # between, instead of hoping activation-time tmpfiles application happens
+  # to win.
+  systemd.services.llama-cpp-fix-cache-perms = {
+    description = "Force /var/cache/private back to 0700 immediately before every llama-cpp start";
+    before = [ "llama-cpp.service" ];
+    requiredBy = [ "llama-cpp.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root /var/cache/private";
+    };
+  };
+  systemd.services.llama-cpp = {
+    after = [ "llama-cpp-fix-cache-perms.service" ];
+    requires = [ "llama-cpp-fix-cache-perms.service" ];
+  };
 
   services.sillytavern = {
     enable = true;

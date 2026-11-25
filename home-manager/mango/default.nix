@@ -175,11 +175,12 @@ in
           # just kills it and lets the protocol's own disconnect-resets-ramp behavior handle
           # the rest. wordexp (what spawn uses, src/dispatch/bind.c) doesn't support `;` or
           # shell chaining on its own, hence the explicit `sh -c`. Presets are illustrative
-          # (4500K mild / 3000K strong) - matches Hyprland's old three-way split
-          # (blue-light-filter / off / blue-light-filter2), adjust to taste.
-          "SUPER+CTRL,a,spawn,sh -c 'pkill gammastep; exec ${gammastep} -O 4500'"
+          # (3000K mild / 2000K strong, scaled 1.5x warmer than the original 4500K/3000K) -
+          # matches Hyprland's old three-way split (blue-light-filter / off /
+          # blue-light-filter2), adjust to taste.
+          "SUPER+CTRL,a,spawn,sh -c 'pkill gammastep; exec ${gammastep} -O 3000'"
           "SUPER+CTRL,s,spawn,pkill gammastep"
-          "SUPER+CTRL,d,spawn,sh -c 'pkill gammastep; exec ${gammastep} -O 3000'"
+          "SUPER+CTRL,d,spawn,sh -c 'pkill gammastep; exec ${gammastep} -O 2000'"
 
           # --- screenshot/recording (ported 1:1 from home-manager/hyprland/screenshot.nix -
           # "focal" is a standalone package (inputs.focal flake), not a Hyprland API wrapper,
