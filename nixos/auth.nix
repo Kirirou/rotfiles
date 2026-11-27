@@ -53,9 +53,9 @@ in
 
     # misc
     {
-      services.dbus.packages = [ pkgs.gcr ];
+      # services.dbus.packages = [ pkgs.gcr ];
       environment.systemPackages = [
-        pkgs.gcr # stops errors with copilot login?
+        # pkgs.gcr # stops errors with copilot login?
         pkgs.pinentry-tty # stops errors for passphrase asking for gpg keys
         pkgs.pinentry-curses
       ];

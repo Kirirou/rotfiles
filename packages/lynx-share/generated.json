@@ -1,0 +1,17 @@
+{
+    "lynx-share": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "lynx-share",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": "LYNX-0.1.21-alpha-linux-x86_64.tar.gz",
+            "sha256": "sha256-WkUG04T5WKIyvcWzk4IILJXBAuVn7S5KKS3B1JGMu5s=",
+            "type": "url",
+            "url": "https://github.com/Ka1-S/LYNX-SHARE/releases/download/v0.1.21-alpha/LYNX-0.1.21-alpha-linux-x86_64.tar.gz"
+        },
+        "version": "0.1.21-alpha"
+    }
+}

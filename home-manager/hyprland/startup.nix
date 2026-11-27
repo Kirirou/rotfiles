@@ -35,7 +35,6 @@ in {
       -- (home-manager/programs/discord.nix's "discord-vesktop", which sets
       -- -u NIXOS_OZONE_WL and --use-gl=desktop to avoid an Electron/Wayland
       -- rendering issue), not a raw "vesktop" binary call.
-      hl.exec_cmd("${openOnWorkspace 1 "discord-vesktop"}")
       hl.exec_cmd("${openOnWorkspace 3 "nix run nixpkgs#st fish"}")
       hl.exec_cmd("hyprctl eval 'hl.dispatch(hl.dsp.focus({workspace=1}))'")
       hl.exec_cmd("hyprctl eval 'hl.dispatch(hl.dsp.focus({workspace=4}))'")

@@ -32,7 +32,7 @@
       alsa.enable = true;
       alsa.support32Bit = true;
       pulse.enable = true;
-      jack.enable = true;
+      # jack.enable = true; # deprecated, because it introduces global impurity via `LD_LIBRARY_PATH`. Use the `pw-jack` wrapper from `pipewire.jack` where necessary instead.
     };
     services.pulseaudio.enable = false;
 
@@ -51,7 +51,7 @@
     };
 
     systemd.user.services.pipewire.serviceConfig = {
-      AllowedCPUs = "5";
+      AllowedCPUs = "4-5";
       Slice = "realtime-audio.slice";
       # Best-effort IOSchedulingClass at the highest priority (0) - realtime
       # class needs CAP_SYS_ADMIN, which a user service doesn't have by
@@ -62,13 +62,13 @@
       IOSchedulingPriority = 0;
     };
     systemd.user.services.wireplumber.serviceConfig = {
-      AllowedCPUs = "5";
+      AllowedCPUs = "4-5";
       Slice = "realtime-audio.slice";
       IOSchedulingClass = "best-effort";
       IOSchedulingPriority = 0;
     };
     systemd.user.services.pipewire-pulse.serviceConfig = {
-      AllowedCPUs = "5";
+      AllowedCPUs = "4-5";
       Slice = "realtime-audio.slice";
       IOSchedulingClass = "best-effort";
       IOSchedulingPriority = 0;
@@ -191,6 +191,7 @@
     # with a raw signal rather than `systemctl`/D-Bus - that path was
     # itself sluggish during the incident, same root contention.
     systemd.user.services.pipewire-pulse-watchdog = {
+      enable = false; # temporarily disable as it killed the audio if it hang for more than 3 seconds when system load caused delayes up to and beyond 10 seconds
       description = "Force-restart pipewire-pulse if it stops answering its own socket";
       serviceConfig = {
         Type = "oneshot";

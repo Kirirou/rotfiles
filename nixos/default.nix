@@ -193,7 +193,7 @@
           cups-pdf-to-pdf
           sane-airscan
           simple-scan
-          xsane
+          # xsane
         ]
         ++
           # install gtk theme for root, some apps like gparted only run as root

@@ -1,0 +1,23 @@
+{
+    "csakura": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "csakura",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "realstrawhat",
+            "repo": "csakura",
+            "rev": "v3.0.0",
+            "sha256": "sha256-Qf7u6BwHviL7kQuOTs936zsY5PiMzrtkcy007xr3p7M=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "v3.0.0"
+    }
+}

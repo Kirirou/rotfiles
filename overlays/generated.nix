@@ -8,27 +8,27 @@
 {
   hyprcursor = {
     pname = "hyprcursor";
-    version = "39435900785d0c560c6ae8777d29f28617d031ef";
+    version = "368a376ded3c32958105beb5675a28f4278a7e2f";
     src = fetchFromGitHub {
       owner = "hyprwm";
       repo = "hyprcursor";
-      rev = "39435900785d0c560c6ae8777d29f28617d031ef";
+      rev = "368a376ded3c32958105beb5675a28f4278a7e2f";
       fetchSubmodules = false;
-      sha256 = "sha256-fCpwFiTW0rT7oKJqr3cqHMnkwypSwQKpbtUEtxdkgrM=";
+      sha256 = "sha256-44DDH3eRPxgxRM+KZoS5Wkg93uQJf2RupW3Bu9VtZJ8=";
     };
-    date = "2026-04-18";
+    date = "2026-11-16";
   };
   hyprlock = {
     pname = "hyprlock";
-    version = "c72fd24ca70bf726bbb58609b37545b24dcc9810";
+    version = "c19f5bb692149fc1892e30f1b6b089e4d66f51c6";
     src = fetchFromGitHub {
       owner = "hyprwm";
       repo = "hyprlock";
-      rev = "c72fd24ca70bf726bbb58609b37545b24dcc9810";
+      rev = "c19f5bb692149fc1892e30f1b6b089e4d66f51c6";
       fetchSubmodules = false;
-      sha256 = "sha256-v7zsCPK3yinSYJmZfOll7rtGo9g02a7ulmS/loFa0h0=";
+      sha256 = "sha256-Rl306CMzya1wLTcaZm7WEMp8pQxW50K5K9oEuKofj04=";
     };
-    date = "2026-06-24";
+    date = "2026-11-24";
   };
   swww = {
     pname = "swww";
@@ -43,16 +43,16 @@
   };
   wallust = {
     pname = "wallust";
-    version = "e56187e965079f9145a4f5917b306b680f946420";
+    version = "a09480bc85d27556381eabfb73f18baa2235c25f";
     src = fetchgit {
       url = "https://codeberg.org/explosion-mental/wallust.git";
-      rev = "e56187e965079f9145a4f5917b306b680f946420";
+      rev = "a09480bc85d27556381eabfb73f18baa2235c25f";
       fetchSubmodules = false;
       deepClone = false;
       leaveDotGit = false;
       sparseCheckout = [ ];
-      sha256 = "sha256-V8spRG7kzZPvACxM50uimdSFkWquaZ5wK6ZIfkPiaME=";
+      sha256 = "sha256-XecYI2qHgMlhTSnAy43naV76kX149TB44pEiPOjL204=";
     };
-    date = "2026-06-14";
+    date = "2026-09-14";
   };
 }

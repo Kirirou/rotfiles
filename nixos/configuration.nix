@@ -13,6 +13,8 @@
       efiSysMountPoint = "/boot";
     };
     grub = {
+      memtest86.enable = true;
+
       enable = true;
       devices = [ "nodev" ];
       zfsSupport = true;

@@ -36,6 +36,59 @@ in {
       #   cuda_cuobjdump = throw "TRACE: referenced pkgs.cudaPackages.cuda_cuobjdump";
       # };
 
+      obs-studio-plugins = prev.obs-studio-plugins // {
+        # fix const qualifier compilation error
+        obs-advanced-masks =
+          prev.obs-studio-plugins.obs-advanced-masks.overrideAttrs (o: {
+            postPatch = (o.postPatch or "") + ''
+              substituteInPlace src/obs-utils.c \
+                --replace-fail \
+                  "char *pos = strrchr(file_name, '/');" \
+                  "const char *pos = strrchr(file_name, '/');"
+            '';
+          });
+
+        # allow deprecated OBS API declarations
+        obs-dvd-screensaver =
+          prev.obs-studio-plugins.obs-dvd-screensaver.overrideAttrs (o: {
+            NIX_CFLAGS_COMPILE =
+              (o.NIX_CFLAGS_COMPILE or "")
+              + " -Wno-error=deprecated-declarations";
+          });
+
+        # fix const qualifier compilation error
+        obs-stroke-glow-shadow =
+          prev.obs-studio-plugins.obs-stroke-glow-shadow.overrideAttrs (o: {
+            postPatch = (o.postPatch or "") + ''
+              substituteInPlace src/obs-utils.c \
+                --replace-fail \
+                  "char *pos = strrchr(file_name, '/');" \
+                  "const char *pos = strrchr(file_name, '/');"
+            '';
+          });
+      };
+
+      # fix CUDA 13 incompatibility in XMRig
+      xmrig-cuda = (prev.xmrig-cuda.override {
+          cudaPackages = prev.cudaPackages_12;
+        }).overrideAttrs (o: {
+          cmakeFlags = (o.cmakeFlags or []) ++ [
+            "-DCUDA_ARCH=86"
+          ];
+      });
+
+      # fix SurrealDB build dependencies
+      surrealdb = prev.surrealdb.overrideAttrs (o: {
+        buildInputs = (o.buildInputs or []) ++ [
+          prev.zstd
+        ];
+
+        preBuild = (o.preBuild or "") + ''
+          unset JEMALLOC_OVERRIDE
+          unset X86_64_UNKNOWN_LINUX_GNU_JEMALLOC_OVERRIDE
+        '';
+      });
+
       opensubdiv = prev.opensubdiv.override {
         cudaSupport = true;
       };

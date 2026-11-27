@@ -90,7 +90,7 @@
         inherit system;
         config.allowUnfree = true;
         config.allowBroken = true;
-        config.permittedInsecurePackages = [ "fspy-1.0.3" ];
+        config.permittedInsecurePackages = [ "fspy-1.0.3" "electron-42.11.18" ];
       };
       pkgs-stable = import inputs.nixpkgs-stable {
         inherit system;

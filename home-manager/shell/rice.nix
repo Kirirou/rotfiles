@@ -38,7 +38,11 @@
       umoria
       inputs.wfetch.packages.${pkgs.stdenv.hostPlatform.system}.wfetch
       inputs.ie-r.packages.${pkgs.stdenv.hostPlatform.system}.default # instant color eyedropper
-      inputs.late-sh.packages.${pkgs.stdenv.hostPlatform.system}.late
+      (inputs.late-sh.packages.${pkgs.stdenv.hostPlatform.system}.late.overrideAttrs (o: {
+        preBuild = (o.preBuild or "") + ''
+          unset AWS_LC_SYS_USE_SYSTEM
+        '';
+      }))
       # custom.wl_shimeji
       (pkgs.writeShellApplication {
         name = "bbb";

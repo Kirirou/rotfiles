@@ -60,26 +60,55 @@ in {
         untracked_files=$(git ls-files --exclude-standard --others .)
         if [ -n "$untracked_files" ]; then
           while IFS= read -r file; do
-          git add -- "$file"
+            git add -- "$file"
           done <<< "$untracked_files"
         fi
 
+        # separate nh arguments from Nix arguments
+        nh_args=()
+        nix_args=()
+        forward_to_nix=false
+        skip_next=false
+        dry_run=false
+
+        for arg in "$@"; do
+          if [[ "$forward_to_nix" == true ]]; then
+            nix_args+=("$arg")
+          elif [[ "$skip_next" == true ]]; then
+            skip_next=false
+          else
+            case "$arg" in
+              --)
+                forward_to_nix=true
+                ;;
+              --hostname)
+                skip_next=true
+                ;;
+              --hostname=*)
+                ;;
+              --dry)
+                dry_run=true
+                nh_args+=("$arg")
+                ;;
+              *)
+                nh_args+=("$arg")
+                ;;
+            esac
+          fi
+        done
+
         # force switch to always use current host
-        if [[ "$*" == *"--hostname"* ]]; then
-            cleaned_args=("''${@/--hostname [^[:space:]]*/--hostname ${host}}")
-            nh os switch "''${cleaned_args[@]}" ${rots} -- --option eval-cache false
-        else
-            nh os switch "$@" --hostname ${host} ${rots} -- --option eval-cache false
-        fi
+        nh os switch "''${nh_args[@]}" \
+          --hostname ${host} ${rots} \
+          -- --option eval-cache false "''${nix_args[@]}"
 
         # only relevant if --dry is not passed
-        if [[ "$*" != *"--dry"* ]]; then
+        if [[ "$dry_run" == false ]]; then
           echo -e "Switched to Generation \033[1m$(nix-current-generation)\033[0m"
         fi
         cd - > /dev/null
       '';
-    };
-    # build into boot via nix flake, without switching live
+    };    # build into boot via nix flake, without switching live
     nsb = pkgs.writeShellApplication {
       name = "nsb";
       runtimeInputs = with pkgs; [

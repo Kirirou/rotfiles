@@ -8,14 +8,13 @@
 {
   csakura = {
     pname = "csakura";
-    version = "9664fcb";
+    version = "v3.0.0";
     src = fetchFromGitHub {
       owner = "realstrawhat";
       repo = "csakura";
-      rev = "9664fcbffac096acdb44cbc8c81527fb57d13639";
+      rev = "v3.0.0";
       fetchSubmodules = false;
-      sha256 = "sha256-xDN0o48GdJY8wFxSNdB5NxlH3rD4sBzUJopJagrhQbY=";
+      sha256 = "sha256-Qf7u6BwHviL7kQuOTs936zsY5PiMzrtkcy007xr3p7M=";
     };
-    date = "2026-07-17";
   };
 }

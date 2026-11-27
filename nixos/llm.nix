@@ -12,7 +12,6 @@ let
     pkgs.level-zero
     # pkgs.mkl
     pkgs.vpl-gpu-rt
-    pkgs.intel-compute-runtime.drivers
     pkgs.intel-compute-runtime.out
     pkgs.intel-gpu-tools
     pkgs.intel-media-driver

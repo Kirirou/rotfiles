@@ -17,9 +17,9 @@ in
 
     # root / home filesystem is destroyed and rebuilt on every boot:
     # https://grahamc.com/blog/erase-your-darlings
-    initrd.postDeviceCommands = lib.mkAfter (
-      lib.optionalString (!cfg.tmpfs) "zfs rollback -r zroot/root@blank"
-    );
+    # initrd.postDeviceCommands = lib.mkAfter (
+    #   lib.optionalString (!cfg.tmpfs) "zfs rollback -r zroot/root@blank"
+    # );
   };
 
   # replace root filesystem with tmpfs
