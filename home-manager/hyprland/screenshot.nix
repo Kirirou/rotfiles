@@ -51,6 +51,12 @@ in {
     };
 
     wayland.windowManager.hyprland.extraConfig = ''
+      -- Flake input pinned back to 3912ff7 (pre-"noctalia" refactor): the
+      -- newer rev (9ece18c) silently stopped copying captures to the
+      -- clipboard at all (confirmed directly - same command, old binary
+      -- puts image/png on the clipboard, new one puts nothing, tried
+      -- --no-noctalia too, didn't help). Old binary needs the old flag
+      -- names (--no-rounded-windows, --rofi), not --menu rofi.
       hl.bind("SUPER + SHIFT + backslash", hl.dsp.exec_cmd("focal image --area selection --no-notify --no-save --no-rounded-windows"))
       hl.bind("SUPER + backslash", hl.dsp.exec_cmd("focal image --edit swappy --rofi --no-rounded-windows"))
       hl.bind("SUPER + CTRL + backslash", hl.dsp.exec_cmd("focal image --area selection --ocr"))

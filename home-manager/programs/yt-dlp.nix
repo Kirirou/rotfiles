@@ -1,23 +1,29 @@
-{...}: {
+{pkgs, ...}: {
+  home.packages = [
+    pkgs.deno
+  ];
+
   programs = {
     yt-dlp = {
       enable = true;
+
       settings = {
         add-metadata = true;
         no-mtime = true;
+
+        # YouTube JavaScript challenge solver.
+        js-runtimes = "deno";
+        remote-components = "ejs:github";
+
         # format = "best[ext=mp4]";
         sponsorblock-mark = "all";
         output = "%(title)s.%(ext)s";
 
-        # pull session cookies from the live librewolf profile so
-        # members-only content is accessible (yt-dlp handles the sqlite
-        # lock gracefully even while the browser is running)
+        # Pull session cookies from the live LibreWolf profile
+        # for authenticated and members-only content.
         cookies-from-browser = "firefox:/home/rot/.librewolf/rot";
 
-        # post-live/members-only VODs ("Post-Live Manifestless mode") need
-        # a PO token; without a token provider configured, yt-dlp silently
-        # drops those formats and reports a misleading "live event has
-        # ended" error. This keeps them instead of dropping them.
+        # Retain formats requiring a PO token.
         extractor-args = "youtube:formats=missing_pot";
       };
     };
@@ -25,25 +31,26 @@
 
   home.shellAliases = {
     yt = "yt-dlp";
+
     ytdl = "cd ~/Downloads && yt-dlp -a ~/Desktop/yt.txt";
+
     ytaudio = "yt --audio-format mp3 --extract-audio --concurrent-fragments 16";
-    # Same as ytaudio, but splits the download into separate files per
-    # chapter/segment (native YouTube chapters, or SponsorBlock-derived
-    # ones via the global sponsorblock-mark=all setting above) instead of
-    # one combined file. "chapter:" is yt-dlp's special output-template
-    # prefix that only controls the per-segment split filenames; segment
-    # name comes first, then the video title, per the requested order.
-    # The leading "%(title)s/" nests all the segment files under a folder
-    # named after the video. %(section_number)s (1-indexed, matches real
-    # chapter order) is prefixed so files sort correctly - song-title
-    # alphabetical order doesn't match actual playback order.
-    # --split-chapters keeps the merged whole-video file by default
-    # alongside the segments (no dedicated flag to disable that); --exec
-    # deletes it after the fact instead. Verified via a real test download
-    # that --exec's default "after_move" timing runs after split-chapters
-    # has already sliced the segments, so this doesn't race/break the split.
-    ytaudiosegments = "yt --audio-format mp3 --extract-audio --concurrent-fragments 16 --split-chapters --exec \"rm -- {}\" -o \"chapter:%(title)s/%(section_number)s - %(section_title)s - %(title)s.%(ext)s\"";
+
+    # Download audio and split into individual chapters.
+    # Create a separate directory named after each video.
+    # Prefix filenames with zero-padded chapter numbers.
+    # Delete the combined MP3 only once it's actually been split (--exec
+    # defaults to "after_move", firing after SplitChapters runs - but
+    # SplitChapters silently no-ops with "Chapter information is unavailable"
+    # on any video with no chapters, per yt_dlp/postprocessor/ffmpeg.py's
+    # FFmpegSplitChaptersPP.run(), WITHOUT creating the per-video folder. A
+    # bare "rm -- {}" would then delete the only copy with nothing split out
+    # to replace it - confirmed live against a chapterless video. Guard it by
+    # only deleting once that folder actually exists.
+    ytaudiosegments = "yt --audio-format mp3 --audio-quality 0 --extract-audio --concurrent-fragments 16 --split-chapters --exec 'd={}; dir=\"\${d%.mp3}\"; [ -d \"$dir\" ] && rm -- \"$d\"' -o \"chapter:%(title)s/%(section_number)02d - %(section_title)s - %(title)s.%(ext)s\"";
+
     ytsub = "yt --write-auto-sub --sub-lang='en,eng' --convert-subs srt";
+
     ytplaylist = "yt --output '%(playlist_index)d - %(title)s.%(ext)s'";
   };
 }

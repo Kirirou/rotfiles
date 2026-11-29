@@ -191,10 +191,10 @@ in
           # currently is), so the packages are actually installed. Also unverified: whether
           # focal's "--rofi" window-picker mode uses hyprctl internally or is compositor-
           # generic - test live.
-          "SUPER+SHIFT,backslash,spawn,focal image --area selection --no-notify --no-save --no-rounded-windows"
-          "SUPER,backslash,spawn,focal image --edit swappy --rofi --no-rounded-windows"
+          "SUPER+SHIFT,backslash,spawn,focal image --area selection --no-notify --no-save"
+          "SUPER,backslash,spawn,focal image --edit swappy --rofi"
           "SUPER+CTRL,backslash,spawn,focal image --area selection --ocr"
-          "ALT,backslash,spawn,focal video --rofi --no-rounded-windows"
+          "ALT,backslash,spawn,focal video --rofi"
 
           # --- focus (direction-based, confirmed dispatcher: focusdir) ---
           "SUPER,h,focusdir,left"

@@ -101,89 +101,6 @@ lib.mkMerge [
         };
       };
 
-      "rotteegher.ddns.net" = {
-        enableACME = true;
-        serverName = "rotteegher.ddns.net";
-        forceSSL = true;
-          sslCertificate = "/var/lib/acme/rotteegher.ddns.net/fullchain.pem";
-          sslCertificateKey = "/var/lib/acme/rotteegher.ddns.net/key.pem";
-          sslTrustedCertificate = "/var/lib/acme/rotteegher.ddns.net/chain.pem";
-        listen = [
-          { addr = "0.0.0.0"; port = 443; ssl = true;}
-          { addr = "0.0.0.0"; port = 80;}
-        ];
-        locations = {
-          "/" = {
-            proxyPass = "http://127.0.0.1:3210";
-            extraConfig = ''
-              client_max_body_size 0;      # or 0 to disable the limit entirely
-              proxy_request_buffering off;    # stream the body, helpful for big uploads/streams    
-            '';
-          };
-          "/api" = {
-            proxyPass = "http://127.0.0.1:11434";
-            extraConfig = ''
-              client_max_body_size 0;      # or 0 to disable the limit entirely
-              proxy_request_buffering off;    # stream the body, helpful for big uploads/streams    
-
-              proxy_hide_header Access-Control-Allow-Origin;
-
-              # neutralize preflight noise to upstream
-              proxy_set_header Origin "";
-              proxy_set_header Access-Control-Request-Method "";
-              proxy_set_header Access-Control-Request-Headers "";
-
-              # *** key line ***
-              proxy_set_header Host $host;
-
-              # optional: don’t leak real client IP to Ollama
-              # (not strictly required—Host is the big one)
-              proxy_set_header X-Real-IP 192.168.1.1;
-              proxy_set_header X-Forwarded-For 192.168.1.1;
-              proxy_set_header X-Forwarded-Proto http;
-
-              add_header Access-Control-Allow-Origin * always;
-              add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS" always;
-              add_header Access-Control-Allow-Headers "authorization,content-type" always;
-              if ($request_method = OPTIONS) { return 204; }
-
-              proxy_http_version 1.1;
-              proxy_read_timeout 1h;
-            '';
-          };
-          "/v1" = {
-            proxyPass = "http://127.0.0.1:11434";
-            extraConfig = ''
-              client_max_body_size 0;      # or 0 to disable the limit entirely
-              proxy_request_buffering off;    # stream the body, helpful for big uploads/streams    
-
-              proxy_hide_header Access-Control-Allow-Origin;
-
-              # neutralize preflight noise to upstream
-              proxy_set_header Origin "";
-              proxy_set_header Access-Control-Request-Method "";
-              proxy_set_header Access-Control-Request-Headers "";
-
-              # *** key line ***
-              proxy_set_header Host $host;
-
-              # optional: don’t leak real client IP to Ollama
-              # (not strictly required—Host is the big one)
-              proxy_set_header X-Real-IP 192.168.1.1;
-              proxy_set_header X-Forwarded-For 192.168.1.1;
-              proxy_set_header X-Forwarded-Proto http;
-
-              add_header Access-Control-Allow-Origin * always;
-              add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS" always;
-              add_header Access-Control-Allow-Headers "authorization,content-type" always;
-              if ($request_method = OPTIONS) { return 204; }
-
-              proxy_http_version 1.1;
-              proxy_read_timeout 1h;
-            '';
-          };
-        };
-      };
     };
   };
   networking.firewall.allowedTCPPorts = [ 9999 80 443 3000 2222 11434 11435 21434 ];
@@ -200,15 +117,5 @@ lib.mkMerge [
     group = "nginx";
     mode = "0440";
   };
-  # services.nginx.virtualHosts."rotteegher.ddns.net".locations = {
-  #   "/api".extraConfig = ''
-  #       auth_basic "Ollama API";
-  #       auth_basic_user_file ${config.sops.secrets.ollama_apikey.path};
-  #   '';
-  #   "/v1".extraConfig = ''        
-  #       auth_basic "Ollama API";
-  #       auth_basic_user_file ${config.sops.secrets.ollama_apikey.path};
-  #   '';
-  # };  
 })
 ]

@@ -6,7 +6,6 @@
   ...
 }: let
   cfg = config.custom.static-web-server;
-  domain-name = "rotteegher.ddns.net";
   domain-name2 = "local.farmtasker.au";
   path-to-serve = "/md/wdc-data/_SMALL/_ONLINE_TANK";
 in lib.mkMerge [

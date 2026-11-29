@@ -104,6 +104,23 @@ in {
       
       hyprlock = prev.hyprlock.overrideAttrs (_: sources.hyprlock);
 
+      # Pinned nixpkgs' yt-dlp (2026.10.26) hits a real upstream bug: the
+      # bundled EJS player-JS challenge solver throws "a.addOnDisposeCallback
+      # is not a function" for current YouTube players (05a4ffc0, b485e332,
+      # etc), so every download fails with "Requested format is not
+      # available" - confirmed via https://github.com/yt-dlp/yt-dlp/issues/18123,
+      # not deno-specific (node hits the same TypeError), and fixed upstream
+      # in 2026.11.23 by switching the default player_js_variant to "tv".
+      yt-dlp = prev.yt-dlp.overrideAttrs (o: {
+        version = "2026.11.23";
+        src = prev.fetchFromGitHub {
+          owner = "yt-dlp";
+          repo = "yt-dlp";
+          tag = "2026.11.23";
+          hash = "sha256-BpxnzY9GOs9sTv/ZWAwYiiJS7VfaMtp5HHOtXDAGgc0=";
+        };
+      });
+
       # add default font to silence null font errors
       lsix = prev.lsix.overrideAttrs (o: {
         postFixup = ''

@@ -23,16 +23,29 @@
         page-padding = 1;
         adjust-open = "best-fit";
         recolor = false; # invert by default
+        # Skip recoloring inside detected image regions (zathura/render.c:
+        # "If it's inside an image don't recolor") - without this, the `i`
+        # recolor toggle inverts embedded images along with the page
+        # background/text, turning illustrations into negatives. Confirmed
+        # via source: image regions come from the generic
+        # zathura_page_images_get() API every backend plugin (including
+        # zathura-pdf-mupdf) implements, so this works for EPUB too, not
+        # just PDF.
+        recolor-reverse-video = true;
         selection-clipboard = "clipboard";
       };
     };
   };
-  home.packages = [ pkgs.kdePackages.okular pkgs.jabref ];
+  home.packages = [ pkgs.kdePackages.okular pkgs.jabref pkgs.thorium-reader ];
 
   custom.persist.home.files = [
     ".config/okularpartrc"
     ".config/okularrc"
     ".local/share/jabref"
+  ];
+
+  custom.persist.home.directories = [
+    ".config/EDRLab.ThoriumReader"
   ];
 
   custom.wallust.templates.zathurarc = lib.mkIf config.programs.zathura.enable {

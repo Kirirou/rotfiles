@@ -1,4 +1,16 @@
 { pkgs, ... }: {
+  # Hard-disables zellij's "Welcome to Zellij" first-run setup wizard (the
+  # "Make Zellij your Default Terminal" / "Set up keybindings" dialog) at the
+  # source. show_startup_tips/show_release_notes above don't touch this - it's
+  # a separate "desktop integration" check that nags because the running
+  # binary lives in /nix/store (a path that changes on every rebuild, so it
+  # never looks "permanently installed" to zellij's own heuristic, no matter
+  # what gets written to ~/.local/share/zellij/desktop_integration.json).
+  # Confirmed via `strings $(which zellij)` turning up ZELLIJ_DESKTOP_INTEGRATION,
+  # and https://zellij.dev/documentation/desktop-setup.html documenting
+  # "off" as "never offers desktop items".
+  home.sessionVariables.ZELLIJ_DESKTOP_INTEGRATION = "off";
+
   programs.zellij = {
     enable = true;
     enableBashIntegration = false;
@@ -9,7 +21,7 @@
       simplified_ui = false;
       default_shell = "fish";
       show_startup_tips = false;
-      show_resease_notes = false;
+      show_release_notes = false;
       pane_frames = false;
       default_layout = "default";
       copy_command = "wl-copy";
