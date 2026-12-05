@@ -33,19 +33,19 @@
         # just PDF.
         recolor-reverse-video = true;
         selection-clipboard = "clipboard";
+        scroll-step = 20; # default is 40, felt too large per scroll tick
       };
     };
   };
-  home.packages = [ pkgs.kdePackages.okular pkgs.jabref pkgs.thorium-reader ];
+  home.packages = [ pkgs.kdePackages.okular pkgs.jabref ];
 
   custom.persist.home.files = [
     ".config/okularpartrc"
     ".config/okularrc"
     ".local/share/jabref"
-  ];
-
-  custom.persist.home.directories = [
-    ".config/EDRLab.ThoriumReader"
+    # last-read position/zoom/bookmarks history - without this it's on
+    # ephemeral root and gets wiped every reboot
+    ".local/share/zathura/bookmarks.sqlite"
   ];
 
   custom.wallust.templates.zathurarc = lib.mkIf config.programs.zathura.enable {

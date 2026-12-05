@@ -21,11 +21,9 @@
       kernelModules = [ "nvidia-uvm" "nvidia" "nvidia_modeset" "nvidia_drm" ];
       # use nvidia framebuffer
       # https://wiki.gentoo.org/wiki/NVIDIA/nvidia-drivers#Kernel_module_parameters for more info.
-      kernelParams = [ 
+      kernelParams = [
         "nvidia-drm.fbdev=1" "nvidia-drm.modeset=1"
-        "i915.force_probe=3e92"
         "i915.modeset=1"
-        "i915.enable_gvt=1"
         "i915.enable_dpcd_backlight=1"
         "psi=1"
        ];

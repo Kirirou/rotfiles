@@ -61,7 +61,14 @@ lib.mkIf cfg.enable {
 
           case "$1" in
             get)
-              get_current_brightness
+              # Waybar polls this every 10s - a real ddcutil getvcp query
+              # here means a slow (hundreds of ms to seconds) I2C round
+              # trip on a timer forever, which is what was lagging the
+              # system. Read the cached target instead; it's already kept
+              # current by every set/toggle/up/down below, and only falls
+              # back to a real hardware read once, before anything has
+              # been cached yet.
+              cat "$target_file" 2>/dev/null || get_current_brightness
               ;;
             set)
               apply_debounced "$2"

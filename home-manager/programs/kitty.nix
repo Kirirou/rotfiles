@@ -35,9 +35,9 @@ in
         remember_window_size = false;
       };
       keybindings = {
-        "ctrl+shift+equal" = "change_font_size all -2.0";
+        "ctrl+shift+minus" = "change_font_size all -2.0";
         "ctrl+shift+^" = "change_font_size all +2.0";
-        "ctrl+shift+0" = "change_font_size all +2.0";
+        "ctrl+shift+0" = "change_font_size all 0";
       };
     };
 

@@ -4,7 +4,17 @@
   lib,
   config,
   ...
-}: {
+}: let
+  # Flip to false (nsw + reboot) before a gaming session to free cores 4-5
+  # for general use - isolcpus pulls them out of the scheduler's
+  # load-balancing domain entirely, so a broad taskset mask that merely
+  # *includes* 4-5 never actually gets threads migrated there while this
+  # is on (confirmed live: taskset -c 0-5 on a game left cores 4-5 at
+  # ~1-3% while 0-3 carried the whole load). Flip back to true before
+  # doing audio work again, since this is what makes REAPER/pipewire
+  # xrun-proof.
+  rtIsolationEnabled = false;
+in {
   config = {
     # Pipewire/wireplumber below are pinned to CPU 5 via AllowedCPUs, but
     # that's only a soft affinity hint - the general scheduler can still
@@ -23,7 +33,7 @@
     # to place it on 4, which is still open to everything else on the
     # system (confirmed: xruns during a full streaming+tracking pipeline
     # even with 5reaper in use).
-    boot.kernelParams = [ "isolcpus=4,5" "nohz_full=4,5" "rcu_nocbs=4,5" ];
+    boot.kernelParams = lib.mkIf rtIsolationEnabled [ "isolcpus=4,5" "nohz_full=4,5" "rcu_nocbs=4,5" ];
 
     # setup pipewire for audio
     security.rtkit.enable = true;
@@ -51,7 +61,7 @@
     };
 
     systemd.user.services.pipewire.serviceConfig = {
-      AllowedCPUs = "4-5";
+      AllowedCPUs = lib.mkIf rtIsolationEnabled "4-5";
       Slice = "realtime-audio.slice";
       # Best-effort IOSchedulingClass at the highest priority (0) - realtime
       # class needs CAP_SYS_ADMIN, which a user service doesn't have by
@@ -62,13 +72,13 @@
       IOSchedulingPriority = 0;
     };
     systemd.user.services.wireplumber.serviceConfig = {
-      AllowedCPUs = "4-5";
+      AllowedCPUs = lib.mkIf rtIsolationEnabled "4-5";
       Slice = "realtime-audio.slice";
       IOSchedulingClass = "best-effort";
       IOSchedulingPriority = 0;
     };
     systemd.user.services.pipewire-pulse.serviceConfig = {
-      AllowedCPUs = "4-5";
+      AllowedCPUs = lib.mkIf rtIsolationEnabled "4-5";
       Slice = "realtime-audio.slice";
       IOSchedulingClass = "best-effort";
       IOSchedulingPriority = 0;
@@ -100,6 +110,7 @@
     # the isolated audio cores - xhci in particular matters if the audio
     # interface is USB. Pin them to cores 0-3 (mask 0f) instead, at boot.
     systemd.services.irq-affinity-exclude-audio-core = {
+      enable = rtIsolationEnabled;
       description = "Keep disk/USB controller IRQs off the isolated audio cores (4-5)";
       wantedBy = [ "multi-user.target" ];
       after = [ "sysinit.target" ];
@@ -126,6 +137,7 @@
     # neither sleeps deep enough to matter. Costs a few idle watts on two
     # cores - cheap next to the RT kernel/isolcpus cost already paid.
     systemd.services.disable-deep-cstates-audio-core = {
+      enable = rtIsolationEnabled;
       description = "Keep the isolated audio cores (4-5) out of deep C-states";
       wantedBy = [ "multi-user.target" ];
       after = [ "sysinit.target" ];
@@ -146,7 +158,7 @@
       { domain = "${user}"; type = "-"; item = "memlock"; value = "unlimited"; }
       { domain = "${user}"; type = "-"; item = "nice"; value = "-20"; }
     ];
-    services.pipewire.extraConfig.pipewire."91-rt-affinity" = {
+    services.pipewire.extraConfig.pipewire."91-rt-affinity" = lib.mkIf rtIsolationEnabled {
       context.properties = {
         "cpu.affinity" = "5";
       };

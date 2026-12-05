@@ -25,7 +25,7 @@
 
     dns.enable = true;
     bluetooth.enable = true;
-    vm.enable = false; # virt disabled in BIOS - flip back to true once re-enabled
+    vm.enable = false; # abandoned - libvirtd kept failing on TPM-credential sealing issues, reverted
     hotspot = {
       enable = true;
       internet_iface = "eno1";

@@ -154,6 +154,19 @@ in {
         };
 
         debug.disable_logs = false;
+
+        render = {
+          # Monitor sits at rest in SDR (cm: None, hdr: None per `hyprctl
+          # monitors -j`), but Hyprland's default cm_auto_hdr=1 auto-switches
+          # it to HDR whenever a fullscreen window (eg. mpv) requests it -
+          # confirmed live via journalctl -k showing an
+          # "[nvidia-drm] Infoframe changed ... hdr=1 colorspace=1" line at
+          # the exact moment of fullscreening. Per Hyprland's own docs this
+          # auto-switch is a known cause of modesetting/black-screen during
+          # the HDR transition - disabling it is the documented fix when the
+          # monitor isn't meant to run in HDR normally.
+          cm_auto_hdr = 0;
+        };
       };
 
       # bind workspaces to monitors
@@ -183,6 +196,7 @@ in {
         { match.class = "fl64.exe"; float = true; }
         { match.class = "blender"; float = true; min_size = "1280 720"; }
         { match.class = "anki"; float = true; }
+        { match.class = "steam_app_2406770"; float = true; } # Bodycam
         # Bevy/winit apps on Wayland don't set a class by default, so title
         # is the only thing to match on - add one entry per project title.
         { match.title = "orime"; float = true; }

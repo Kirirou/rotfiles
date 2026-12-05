@@ -1,4 +1,6 @@
-{ pkgs, ... }: {
+{ config, pkgs, ... }: let
+  inherit (config.custom) terminal;
+in {
   # Hard-disables zellij's "Welcome to Zellij" first-run setup wizard (the
   # "Make Zellij your Default Terminal" / "Set up keybindings" dialog) at the
   # source. show_startup_tips/show_release_notes above don't touch this - it's
@@ -25,11 +27,34 @@
       pane_frames = false;
       default_layout = "default";
       copy_command = "wl-copy";
+      # Match kitty's scrollback_lines = 10000.
+      scroll_buffer_size = 10000;
+      # Match kitty's copy_on_select = "clipboard" (copy-to-clipboard on
+      # selection, rather than requiring an explicit copy keypress).
+      copy_on_select = true;
       ui = {
         pane_frames = {
           hide_session_name = false;
           rounded_corners = true;
         };
+      };
+      # `zellij-terminal` (the standalone GUI terminal binary this package
+      # also ships, "zellij terminal" / `Open a session in the Zellij
+      # terminal, without another terminal emulator") is a DIFFERENT program
+      # from the classic `zellij` multiplexer configured above - it's a real
+      # terminal emulator in its own right (like kitty), so it gets its own
+      # font/size/padding/opacity settings, matching home-manager/programs/
+      # kitty.nix's `terminal.*` values, plus the same font-size-change
+      # keybinds already set up for kitty (ctrl+shift+minus/^/0).
+      terminal = {
+        font = terminal.font;
+        font_size = terminal.size;
+        padding = terminal.padding;
+        opacity = builtins.fromJSON terminal.opacity;
+        bell = "visual"; # matches kitty's enable_audio_bell = false
+        zoom_in_keys = [ "Ctrl Shift ^" ];
+        zoom_out_keys = [ "Ctrl Shift -" ];
+        zoom_reset_keys = [ "Ctrl Shift 0" ];
       };
     };
   };
