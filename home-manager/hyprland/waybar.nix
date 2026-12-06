@@ -270,7 +270,12 @@ lib.mkIf cfg.enable {
               {
                 format = "    {essid}";
                 on-click = "${config.xdg.configHome}/rofi/rofi-wifi-menu";
-                on-click-right = "${config.custom.terminal.exec} nmtui";
+                # the zellij-terminal wrapper forwards args straight to
+                # `zellij terminal`, which treats a bare trailing word as a
+                # session name to attach to, not a command - needs -e to
+                # actually run nmtui (same flag xdg-terminal-exec itself
+                # defaults to for an unlisted terminal, see terminal.nix)
+                on-click-right = "${config.custom.terminal.exec} -e nmtui";
               }
             else
               { format-ethernet = ""; }

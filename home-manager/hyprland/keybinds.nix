@@ -19,7 +19,7 @@ in
       hl.bind("mouse:275", hl.dsp.pass({ window = "class:^(librewolf)$" }))
 
       -- exec
-      hl.bind("SUPER + Return", hl.dsp.exec_cmd("${lib.getExe pkgs.kitty}"))
+      hl.bind("SUPER + Return", hl.dsp.exec_cmd("${config.custom.terminal.exec}"))
       -- -normal-window: rofi defaults to a layer-shell surface on Wayland,
       -- which has a known keyboard-focus race when there's no existing
       -- focused window to hand off from (exactly the empty-workspace

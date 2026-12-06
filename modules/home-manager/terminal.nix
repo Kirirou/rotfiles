@@ -5,6 +5,40 @@
   ...
 }: let
   cfg = config.custom.terminal;
+
+  # `zellij terminal` (see home-manager/shell/tmux.nix) is a subcommand, not
+  # its own binary, so it can't be used directly wherever custom.terminal.
+  # package/exec is expected to behave like a plain terminal-emulator
+  # executable (bare call opens an interactive shell; trailing args after
+  # "-e" run as the first pane's command, same contract as kitty's "run
+  # whatever follows" convention, kept here via the wrapper instead of
+  # changing every call site to zellij's own flag spelling). Forwarding "$@"
+  # also means this Just Works as the target of xdg-terminal-exec (see
+  # nixos/default.nix's `xdg.terminal-exec`): its default calling
+  # convention for an unlisted terminal is to prepend "-e" itself, which is
+  # already zellij terminal's own flag.
+  zellijTerminalBin = pkgs.writeShellApplication {
+    name = "zellij-terminal";
+    runtimeInputs = [ pkgs.zellij ];
+    text = ''exec zellij terminal "$@"'';
+  };
+  # xdg.terminal-exec looks up a Desktop Entry by "${pname}.desktop" (see
+  # nixos/default.nix), which nothing ships for a bare writeShellApplication
+  # - without this, Nemo/Thunar's "Open Terminal Here" would silently fail
+  # to resolve a default terminal.
+  zellijTerminalDesktop = pkgs.makeDesktopItem {
+    name = "zellij-terminal";
+    desktopName = "Zellij";
+    exec = "${zellijTerminalBin}/bin/zellij-terminal";
+    terminal = false;
+    categories = [ "System" "TerminalEmulator" ];
+  };
+  zellijTerminal = pkgs.symlinkJoin {
+    name = "zellij-terminal";
+    paths = [ zellijTerminalBin zellijTerminalDesktop ];
+    passthru = { pname = "zellij-terminal"; };
+  };
+
   functionModule = lib.types.submodule {
     options = {
       bashBody = lib.mkOption {
@@ -32,7 +66,11 @@ in {
     terminal = {
       package = lib.mkOption {
         type = lib.types.package;
-        default = pkgs.kitty;
+        # kitty stays installed (programs/kitty.nix, custom.kitty.enable) -
+        # this only switches which terminal everything else (SUPER+Return,
+        # $TERMINAL, nemo/nautilus "open terminal here", xdg-terminal-exec)
+        # launches by default.
+        default = zellijTerminal;
         description = "Terminal package to use.";
       };
 
@@ -44,7 +82,7 @@ in {
 
       font = lib.mkOption {
         type = lib.types.str;
-        default = config.custom.fonts.monospace;
+        default = "Monocraft";
         description = "Font for the terminal.";
       };
 

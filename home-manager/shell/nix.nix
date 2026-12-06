@@ -43,6 +43,55 @@ in {
         fi
       '';
     };
+    # Migrate any newly-persisted path (custom.persist.*) that already has
+    # real, live data into /persist before impermanence's own activation
+    # script gets to it. That script refuses outright - "A file already
+    # exists at ..." - whenever a real file/directory sits at the live
+    # path but nothing yet exists at the matching /persist path, since it
+    # won't guess whether to keep/merge/discard; this is the one case
+    # where the right move is unambiguous (there's nothing at /persist
+    # yet, so just move it there), so do that automatically instead of
+    # hitting the same manual-mv-then-rerun dance every time a
+    # pre-existing file/directory gets persisted for the first time.
+    persist-migrate = pkgs.writeShellApplication {
+      name = "persist-migrate";
+      runtimeInputs = with pkgs; [ jq ];
+      text = ''
+        cd ${rots}
+
+        migrate() {
+          local live="$1" persisted="$2"
+          [ -e "$persisted" ] && return 0   # already migrated
+          [ -e "$live" ] || [ -L "$live" ] || return 0  # nothing to migrate
+          [ -L "$live" ] && return 0        # already impermanence-linked
+          echo "persist-migrate: $live -> $persisted"
+          mkdir -p "$(dirname "$persisted")"
+          mv "$live" "$persisted"
+        }
+
+        json=$(nix eval --json ".#nixosConfigurations.${host}.config" --apply '
+          c: {
+            rootFiles = c.custom.persist.root.files;
+            rootDirs = c.custom.persist.root.directories;
+            rootCache = c.custom.persist.root.cache;
+            homeFiles = c.custom.persist.home.files ++ c.hm.custom.persist.home.files;
+            homeDirs = c.custom.persist.home.directories ++ c.hm.custom.persist.home.directories;
+            homeCache = c.hm.custom.persist.home.cache;
+          }
+        ' 2>/dev/null)
+
+        while IFS= read -r p; do migrate "$p" "/persist$p"; done \
+          < <(echo "$json" | jq -r '.rootFiles[], .rootDirs[]')
+        while IFS= read -r p; do migrate "$p" "/persist/cache$p"; done \
+          < <(echo "$json" | jq -r '.rootCache[]')
+        while IFS= read -r p; do migrate "$HOME/$p" "/persist$HOME/$p"; done \
+          < <(echo "$json" | jq -r '.homeFiles[], .homeDirs[]')
+        while IFS= read -r p; do migrate "$HOME/$p" "/persist/cache$HOME/$p"; done \
+          < <(echo "$json" | jq -r '.homeCache[]')
+
+        cd - > /dev/null
+      '';
+    };
     # switch via nix flake
     nsw = pkgs.writeShellApplication {
       name = "nsw";
@@ -51,10 +100,13 @@ in {
         nh
         ripgrep
         custom.shell.nix-current-generation
+        custom.shell.persist-migrate
       ];
       text = ''
         sudo -l &>/dev/null
         cd ${rots}
+
+        persist-migrate
 
         # stop bothering me about untracked files
         untracked_files=$(git ls-files --exclude-standard --others .)

@@ -46,15 +46,28 @@ in {
       # font/size/padding/opacity settings, matching home-manager/programs/
       # kitty.nix's `terminal.*` values, plus the same font-size-change
       # keybinds already set up for kitty (ctrl+shift+minus/^/0).
+      #
+      # Unlike kitty (which matches the physical/unshifted keysym name plus
+      # a separate Shift flag), zellij's own key chords match the character
+      # actually produced once Shift is applied, with no explicit "Shift"
+      # token - confirmed by its shipped default (`zoom_in_keys "Ctrl ="
+      # "Ctrl +"`, no "Shift" even though + is shifted =). Porting kitty's
+      # literal key names ("Ctrl Shift ^"/"Ctrl Shift -") verbatim never
+      # matched anything, hence the "stopped working after rebuild" symptom.
+      # On this host's jp xkb layout (xkeyboard-config's jp symbols file:
+      # key <AE11> "-" key is [minus, equal], key <AE12> "^" key is
+      # [asciicircum, asciitilde]), Shift+minus actually sends "=" and
+      # Shift+^ sends "~"; the 0 key has no second level (Shift+0 stays
+      # "0"), so that one was already correct.
       terminal = {
         font = terminal.font;
         font_size = terminal.size;
         padding = terminal.padding;
         opacity = builtins.fromJSON terminal.opacity;
         bell = "visual"; # matches kitty's enable_audio_bell = false
-        zoom_in_keys = [ "Ctrl Shift ^" ];
-        zoom_out_keys = [ "Ctrl Shift -" ];
-        zoom_reset_keys = [ "Ctrl Shift 0" ];
+        zoom_in_keys = [ "Ctrl ~" ];
+        zoom_out_keys = [ "Ctrl =" ];
+        zoom_reset_keys = [ "Ctrl 0" ];
       };
     };
   };

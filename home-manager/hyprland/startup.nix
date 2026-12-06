@@ -19,7 +19,7 @@ in {
       hl.exec_cmd("hypr-ipc &")
       hl.exec_cmd("${openOnWorkspace 5 "librewolf"}")
       hl.exec_cmd("${openOnWorkspace 13 "pavucontrol"}")
-      hl.exec_cmd("${openOnWorkspace 10 "${lib.getExe pkgs.kitty} ~/_CURRENT"}")
+      hl.exec_cmd("${openOnWorkspace 10 "${config.custom.terminal.exec} --working-directory ~/_CURRENT"}")
       hl.exec_cmd("${openOnWorkspace 10 "nemo ~/_CURRENT"}")
       hl.exec_cmd("${openOnWorkspace 10 "transmission-remote-gtk"}")
       hl.exec_cmd("${openOnWorkspace 10 "liferea"}")
