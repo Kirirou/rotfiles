@@ -8,27 +8,27 @@
 {
   hyprcursor = {
     pname = "hyprcursor";
-    version = "368a376ded3c32958105beb5675a28f4278a7e2f";
+    version = "1a81f2f72f19c43b58bb08dfeaffd4f2280e3e54";
     src = fetchFromGitHub {
       owner = "hyprwm";
       repo = "hyprcursor";
-      rev = "368a376ded3c32958105beb5675a28f4278a7e2f";
+      rev = "1a81f2f72f19c43b58bb08dfeaffd4f2280e3e54";
       fetchSubmodules = false;
-      sha256 = "sha256-44DDH3eRPxgxRM+KZoS5Wkg93uQJf2RupW3Bu9VtZJ8=";
+      sha256 = "sha256-FesfeLQ5r9QqwubE2rkf71ZkelpaGb7qvUpGNkkCKxo=";
     };
-    date = "2026-11-16";
+    date = "2026-12-16";
   };
   hyprlock = {
     pname = "hyprlock";
-    version = "c19f5bb692149fc1892e30f1b6b089e4d66f51c6";
+    version = "b9567ea9b9928a1ead6d8b4f5e26d8018f583563";
     src = fetchFromGitHub {
       owner = "hyprwm";
       repo = "hyprlock";
-      rev = "c19f5bb692149fc1892e30f1b6b089e4d66f51c6";
+      rev = "b9567ea9b9928a1ead6d8b4f5e26d8018f583563";
       fetchSubmodules = false;
-      sha256 = "sha256-Rl306CMzya1wLTcaZm7WEMp8pQxW50K5K9oEuKofj04=";
+      sha256 = "sha256-BBdlW0Rogd06qeUml7SKSfs0KaUmg2bAVah6vlLbFNk=";
     };
-    date = "2026-11-24";
+    date = "2026-12-16";
   };
   swww = {
     pname = "swww";

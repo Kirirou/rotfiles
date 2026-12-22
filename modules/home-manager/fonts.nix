@@ -56,7 +56,19 @@
             '';
           })
 
-        ] ++ builtins.filter lib.attrsets.isDerivation (builtins.attrValues pkgs.nerd-fonts);
+        ] ++ (
+          # Iosevka variants excluded: each is a huge font family with many
+          # weight/width variants fetched/built from source, takes
+          # extremely long next to the rest of this set.
+          let
+            iosevkaNames = [ "iosevka" "iosevka-term" "iosevka-term-slab" ];
+          in
+          lib.attrsets.attrValues (
+            lib.attrsets.filterAttrs
+              (name: value: !(builtins.elem name iosevkaNames) && lib.attrsets.isDerivation value)
+              pkgs.nerd-fonts
+          )
+        );
         description = "The packages to install for the fonts";
       };
     };

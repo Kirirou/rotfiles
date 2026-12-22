@@ -175,7 +175,7 @@ lib.mkIf cfg.enable {
         };
         cpu = {
           interval = 3;
-          format = "{usage}|{load} ";
+          format = "{usage}%|1m:{load1}|5m:{load5}|15m:{load15} ";
         };
 
         temperature = {
@@ -243,7 +243,6 @@ lib.mkIf cfg.enable {
           "temperature"
           "cpu"
           "network"
-          "pulseaudio"
           "backlight"
           "custom/shade"
           "custom/brightness-ddc"
@@ -282,20 +281,6 @@ lib.mkIf cfg.enable {
           );
 
         position = "top";
-
-        pulseaudio = {
-          format = "{icon}  {volume}%";
-          format-icons = [
-            "󰕿"
-            "󰖀"
-            "󰕾"
-          ];
-          format-muted = alertSpan "󰖁  Muted";
-          on-click = "${lib.getExe pkgs.pamixer} -t";
-          on-click-right = "pavucontrol";
-          scroll-step = 1;
-          tooltip = false;
-        };
 
         start_hidden = cfg.hidden;
       };

@@ -26,8 +26,6 @@ decent-sampler-dynamic = w pkgs.callPackage ./decent-sampler-dynamic { };
   # https://github.com/NixOS/nixpkgs/blob/master/pkgs/games/path-of-building/default.nix
   rofi-themes = w pkgs.callPackage ./rofi-themes { };
 
-  sysmocap = w pkgs.callPackage ./sysmocap { };
-
   csakura = w pkgs.callPackage ./csakura { };
 
   terrascope = pkgs.callPackage ./terrascope { };

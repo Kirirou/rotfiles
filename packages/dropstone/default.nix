@@ -10,7 +10,7 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "dropstone";
-  version = "1.0.67";
+  version = "1.0.70";
 
   # Upstream has no GitHub releases - just a custom download server with a
   # latest.txt and versioned tarballs (see https://dropstone.io/install).
@@ -18,7 +18,7 @@ stdenv.mkDerivation (finalAttrs: {
   # understands for this host.
   src = fetchurl {
     url = "https://download.dropstone.io/v${finalAttrs.version}/dropstone-linux-x64.tar.gz";
-    hash = "sha256-zUD+PNhK6D3J6RASRpPWU/LmhVK7ld1JiNrF0uFNliU=";
+    hash = "sha256-oHNvclTUd+8F7ekVaJl4KqkpiXt7c6H+EQ00SR4JW+8=";
   };
 
   nativeBuildInputs = [

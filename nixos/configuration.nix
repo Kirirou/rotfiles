@@ -2,6 +2,7 @@
   host,
   pkgs,
   config,
+  user,
   ...
 }:
 {
@@ -27,6 +28,32 @@
       gfxmodeEfi = "1920x1080";
     };
   };
+
+  # ata3.00 (the KISSIN SATA SSD half of the zroot mirror, see
+  # hardware.sane comment style below for the full story) throws
+  # "failed command: FLUSH CACHE EXT ... error: { ABRT }" every hour on
+  # the hour in sync with sanoid's hourly ZFS snapshots - confirmed via
+  # journalctl across multiple boots to be isolated to this one drive
+  # (the NVMe half of the same mirror never shows it). Usually the ATA
+  # error-handler recovers in under a second, but when it lands during
+  # heavy sustained I/O (eg. a `nh os switch` rebuild) it can stall the
+  # whole zroot mirror's transaction-group commit and hard-freeze the
+  # system (root cause of repeated unattended-rebuild freezes, not a
+  # kernel bug - confirmed by the freeze recurring after a kernel
+  # upgrade already ruled that out). This is a textbook NCQ-firmware
+  # mismatch on a cheap SSD; disabling NCQ for just this one port/device
+  # is the standard targeted fix, with no ZFS write-barrier trade-off
+  # (unlike zfs_nocacheflush) and no need to touch the RT kernel.
+  boot.kernelParams = [ "libata.force=3.00:noncq" ];
+
+  # The HHKB Studio (PFU Limited, 04fe:0015) exposes its pointing-stick/dial
+  # as a "System Control" HID usage that udev's input_id heuristic tags as
+  # ID_INPUT_JOYSTICK=1 (confirmed via `udevadm info` on its event node), so
+  # games/Proton see it as a bogus extra joystick even though it's only ever
+  # used as an auxiliary mouse. Strip the tag for this device specifically.
+  services.udev.extraRules = ''
+    ACTION=="add|change", SUBSYSTEM=="input", ATTRS{idVendor}=="04fe", ATTRS{idProduct}=="0015", ENV{ID_INPUT_JOYSTICK}=""
+  '';
 
   environment.systemPackages = [ pkgs.sbctl ]; # for secure boot
   # environment.variables = {
@@ -96,10 +123,16 @@
 
   hardware.sane = {
     enable = true;
+    # epson-escpr/epson-escpr2 are ESC/P-R *print* drivers (confirmed via
+    # their meta.description: "Driver (generic driver)") - they were never
+    # real SANE backends, just latently tolerated here until a newer
+    # nixpkgs added an assertion requiring every hardware.sane.extraBackends
+    # package to set passthru.saneBackendNames, which broke the build.
+    # epsonscan2 (an actual "scanner driver") is the one that provides
+    # scanning; printing already gets epson-escpr/epson-escpr2 correctly via
+    # services.printing.drivers below.
     extraBackends = [
       pkgs.sane-airscan
-      pkgs.epson-escpr
-      pkgs.epson-escpr2
       pkgs.epsonscan2
       # pkgs.epkowa
     ];
@@ -151,6 +184,34 @@
     sudo.enable = true;
     # i can't type xD
     sudo.extraConfig = "Defaults passwd_tries=10";
+
+    # Let `nh os switch/boot` (nsw/nsb) run unattended overnight without a
+    # password prompt stalling an unattended rebuild+shutdown. `nh` doesn't
+    # shell out to the nixos-rebuild script - confirmed via `strings
+    # $(which nh)` - it elevates by calling `sudo nix-env --profile
+    # /nix/var/nix/profiles/system --set <path>` directly, then wraps
+    # switch-to-configuration in `sudo systemd-run ... <store path>/bin/
+    # switch-to-configuration switch|boot`, so those are the exact three
+    # binaries that need to run without a password; nothing else does.
+    # Also runs a `sudo true` probe first to validate elevation before the
+    # real privileged steps - confirmed live via `journalctl -t sudo`
+    # showing `COMMAND=/run/current-system/sw/bin/true` get rejected ("a
+    # password is required") on the first unattended nsb attempt, which
+    # aborted the whole run before it ever reached the three commands above.
+    # (The final `systemctl poweroff` needs no sudo rule at all - polkit
+    # already authorizes an active local session for that by default,
+    # confirmed via `pkcheck --action-id org.freedesktop.login1.power-off`.)
+    sudo.extraRules = [
+      {
+        users = [ user ];
+        commands = [
+          { command = "/run/current-system/sw/bin/true"; options = [ "NOPASSWD" ]; }
+          { command = "/run/current-system/sw/bin/nix-env"; options = [ "NOPASSWD" ]; }
+          { command = "/run/current-system/sw/bin/systemd-run"; options = [ "NOPASSWD" ]; }
+          { command = "/nix/store/*/bin/switch-to-configuration"; options = [ "NOPASSWD" ]; }
+        ];
+      }
+    ];
   };
 
   # enable sysrq in case for kernel panic

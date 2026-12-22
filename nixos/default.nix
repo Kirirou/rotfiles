@@ -118,6 +118,7 @@
           ripgrep
           htop
           iotop
+          procs
           glib
           # jmtpfs
           # mtpfs
@@ -253,7 +254,7 @@
     custom.persist = {
       root.directories = lib.mkIf config.hm.custom.wifi.enable [ "/etc/NetworkManager" ];
 
-      home.directories = [ ".local/state/wireplumber" ];
+      home.directories = [ ".local/state/wireplumber" "Applications" ];
     };
   };
 }

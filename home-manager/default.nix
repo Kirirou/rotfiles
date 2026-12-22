@@ -66,7 +66,6 @@
         musescore
 
         nodejs
-        custom.sysmocap
       ]
       ++ (lib.optional config.custom.helix.enable helix)
       ++ [ home-manager ]

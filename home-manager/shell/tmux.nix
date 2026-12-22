@@ -65,9 +65,22 @@ in {
         padding = terminal.padding;
         opacity = builtins.fromJSON terminal.opacity;
         bell = "visual"; # matches kitty's enable_audio_bell = false
-        zoom_in_keys = [ "Ctrl ~" ];
-        zoom_out_keys = [ "Ctrl =" ];
-        zoom_reset_keys = [ "Ctrl 0" ];
+        # Confirmed via `wev` (raw Wayland key capture) exactly what this
+        # jp-layout key produces: with Ctrl held but not Shift, the
+        # minus/caret key sends keysym "minus"/"asciicircum" ("Ctrl -"/
+        # "Ctrl ^", both below, and both confirmed working standalone).
+        # Holding Shift too shifts the keysym to "equal"/"asciitilde" (same
+        # physical key, JIS punctuation row) - but zellij still requires an
+        # explicit "Shift" token in the chord whenever Shift is physically
+        # down, it does NOT infer Shift from the character alone. The
+        # previous "Ctrl Shift ^"/"Ctrl Shift -" entries paired the Shift
+        # token with the *unshifted* character, a combination that can
+        # never actually fire (confirmed broken live) - "Ctrl Shift ="/
+        # "Ctrl Shift ~" (Shift token + the character Shift actually
+        # produces) is the correct chord.
+        zoom_in_keys = [ "Ctrl ^" "Ctrl Shift ~" ];
+        zoom_out_keys = [ "Ctrl -" "Ctrl Shift =" ];
+        zoom_reset_keys = [ "Ctrl 0" "Ctrl Shift 0" ];
       };
     };
   };

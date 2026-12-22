@@ -37,6 +37,7 @@
     name = "zellij-terminal";
     paths = [ zellijTerminalBin zellijTerminalDesktop ];
     passthru = { pname = "zellij-terminal"; };
+    meta.mainProgram = "zellij-terminal";
   };
 
   functionModule = lib.types.submodule {

@@ -56,7 +56,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     focal = {
-      url = "github:iynaix/focal";
+      # Pinned rev, not just a comment: main has moved to 9ece18c ("noctalia"
+      # refactor) which silently stopped copying screenshot captures to the
+      # clipboard (see home-manager/hyprland/screenshot.nix) - an unpinned
+      # url here let a routine `nix flake update` drag it forward anyway.
+      url = "github:iynaix/focal/3912ff7f6622e5b35a29bc3fae4c61a8104cfef0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
