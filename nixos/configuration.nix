@@ -20,12 +20,27 @@
       devices = [ "nodev" ];
       zfsSupport = true;
       efiSupport = true;
-      useOSProber = true;
+      # os-prober re-scans every attached disk (mounting each partition in
+      # turn, including the slower spinning HDDs in wdc-blue) on every
+      # single rebuild, just to rediscover the one dual-boot entry below -
+      # which lives on a fixed partition/UUID that doesn't change. A static
+      # extraEntries chainload gets the same result instantly instead of
+      # paying that scan cost on every `nsw`.
+      useOSProber = false;
       enableCryptodisk = true;
       default = "saved";
       theme = pkgs.custom.distro-grub-themes-nixos;
       gfxmodeBios = "1920x1080";
       gfxmodeEfi = "1920x1080";
+      extraEntries = ''
+        menuentry "Windows Boot Manager" {
+          insmod part_gpt
+          insmod fat
+          insmod chain
+          search --fs-uuid --set=root 6C91-D8E6
+          chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+        }
+      '';
     };
   };
 

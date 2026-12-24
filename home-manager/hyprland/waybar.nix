@@ -105,7 +105,12 @@ lib.mkIf cfg.enable {
 
       io-load = pkgs.writeShellApplication {
         name = "io-load";
-        runtimeInputs = with pkgs; [ gawk coreutils util-linux ];
+        runtimeInputs = with pkgs; [
+          gawk
+          coreutils
+          util-linux
+          zfs
+        ];
         text = ''
           #!/usr/bin/env bash
 
@@ -116,6 +121,31 @@ lib.mkIf cfg.enable {
           # pile-up-and-lag pattern brightness-ddc had to work around.
           exec {lock_fd}<>"''${XDG_RUNTIME_DIR:-/tmp}/io-load.lock"
           flock -n "$lock_fd" || exit 0
+
+          # Raw kernel names (sdb, nvme0n1) don't say anything about which
+          # drive that actually is - resolve each disk to the zpool it's a
+          # member of (if any) so the display reads "zroot"/"wdc-blue"
+          # instead, since that's what actually matters (eg. zroot is the
+          # mismatched SATA+NVMe mirror known to freeze the whole system
+          # under sustained saturation - seeing *which* pool is busy is the
+          # point).
+          declare -A pool_of
+          current_pool=""
+          while IFS= read -r line; do
+            if [[ $line =~ ^[[:space:]]*pool:\ (.*)$ ]]; then
+              current_pool="''${BASH_REMATCH[1]}"
+            elif [[ $line =~ (/dev/disk/by-id/[^[:space:]]+) ]]; then
+              kernel_dev="$(readlink -f "''${BASH_REMATCH[1]}" 2>/dev/null)"
+              kernel_name="$(basename "''${kernel_dev:-}")"
+              # strip partition suffix (sdb1 -> sdb, nvme0n1p1 -> nvme0n1)
+              if [[ $kernel_name =~ ^(nvme[0-9]+n[0-9]+)p[0-9]+$ ]]; then
+                kernel_name="''${BASH_REMATCH[1]}"
+              elif [[ $kernel_name =~ ^(sd[a-z]+)[0-9]+$ ]]; then
+                kernel_name="''${BASH_REMATCH[1]}"
+              fi
+              [ -n "$kernel_name" ] && pool_of["$kernel_name"]="$current_pool"
+            fi
+          done < <(zpool status -P 2>/dev/null)
 
           # /proc/diskstats field 13 ("time spent doing I/Os", ms) is the
           # same counter iostat derives %util from: delta over a fixed
@@ -130,25 +160,49 @@ lib.mkIf cfg.enable {
 
           sleep 1
 
-          busiest_name=""
-          busiest_pct=0
+          # Both pools shown at all times, fixed text every poll - picking a
+          # single "busiest" pool/disk to display meant the label and its
+          # width changed depending on which one happened to be busier,
+          # which jumped the whole bar left of it every time it switched
+          # (or went blank at 0%). Always showing both means there's never
+          # anything to switch between, so the text is the same length on
+          # every single poll.
+          declare -A pool_max_pct
+          declare -A pool_max_dev
+          pool_max_pct[zroot]=-1
+          pool_max_pct[wdc-blue]=-1
+
           while read -r _ _ name ticks; do
             prev=''${before[$name]:-$ticks}
             delta=$((ticks - prev))
             pct=$((delta / 10))
             [ "$pct" -gt 100 ] && pct=100
-            if [ "$pct" -gt "$busiest_pct" ]; then
-              busiest_pct=$pct
-              busiest_name=$name
+            pool="''${pool_of[$name]:-}"
+            [[ -v pool_max_pct[$pool] ]] || continue
+            if [ "$pct" -gt "''${pool_max_pct[$pool]}" ]; then
+              pool_max_pct[$pool]=$pct
+              pool_max_dev[$pool]=$name
             fi
           done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13}' /proc/diskstats)
 
-          class="normal"
-          [ "$busiest_pct" -ge 70 ] && class="warning"
-          [ "$busiest_pct" -ge 90 ] && class="critical"
+          zroot_pct=''${pool_max_pct[zroot]}
+          [ "$zroot_pct" -lt 0 ] && zroot_pct=0
+          blue_pct=''${pool_max_pct[wdc-blue]}
+          [ "$blue_pct" -lt 0 ] && blue_pct=0
 
-          printf '{"text":"%s%% %s","class":"%s","tooltip":"busiest disk: %s at %s%% util"}\n' \
-            "$busiest_pct" "$busiest_name" "$class" "$busiest_name" "$busiest_pct"
+          class="normal"
+          max_pct=$(( zroot_pct > blue_pct ? zroot_pct : blue_pct ))
+          [ "$max_pct" -ge 70 ] && class="warning"
+          [ "$max_pct" -ge 90 ] && class="critical"
+
+          # zero-pad, not space-pad: still fixed width, but doesn't leave a
+          # visible gap between the label and the number on low percentages
+          printf -v zroot_padded '%03d' "$zroot_pct"
+          printf -v blue_padded '%03d' "$blue_pct"
+
+          printf '{"text":"zroot:%s%%  wdc-blue:%s%%","class":"%s","tooltip":"zroot: %s at %s%% util  |  wdc-blue: %s at %s%% util"}\n' \
+            "$zroot_padded" "$blue_padded" "$class" \
+            "''${pool_max_dev[zroot]:-none}" "$zroot_pct" "''${pool_max_dev[wdc-blue]:-none}" "$blue_pct"
         '';
       };
     };
@@ -261,7 +315,7 @@ lib.mkIf cfg.enable {
 
         "custom/io" = {
           format = "󰋊 {}";
-          interval = 2;
+          interval = 1;
           return-type = "json";
           exec = "${lib.getExe config.custom.shell.packages.io-load}";
         };
@@ -384,8 +438,8 @@ lib.mkIf cfg.enable {
                   ${baseModuleCss}
                 }'') arr;
           in
-          {
-            text =
+          let
+            cssText =
               ''
                 * {
                   border: none;
@@ -407,6 +461,22 @@ lib.mkIf cfg.enable {
                   font-size: 20px;
                 }
 
+                ${mkModuleClassName "custom/io"} {
+                  /* Both pool names/percentages are always shown (fixed
+                     text, nothing to switch between) - min-width is just a
+                     belt-and-suspenders guard against layout shift. The
+                     background/border set it apart as its own block - as
+                     plain text it blended into the window title and clock
+                     on either side. */
+                  min-width: 230px;
+                  background: rgba(255, 255, 255, 0.08);
+                  border: 1px solid rgba(255, 255, 255, 0.15);
+                  border-radius: 4px;
+                  padding-left: 10px;
+                  padding-right: 10px;
+                  margin-left: 4px;
+                  margin-right: 4px;
+                }
                 ${mkModuleClassName "custom/io"}.warning {
                   color: {{color3}};
                 }
@@ -449,8 +519,41 @@ lib.mkIf cfg.enable {
                     margin-right: ${margin};
                   }
                 '';
-            target = "${config.xdg.configHome}/waybar/style.css";
-          };
+            # GTK's CSS is only a subset of real CSS - these look valid but
+            # silently don't exist there. Caught this the hard way once
+            # (text-align broke the whole stylesheet, and waybar with it,
+            # at runtime instead of just doing nothing) - check for the
+            # common web-CSS-habit mistakes at build time every time
+            # instead.
+            unsupportedCssProps = [
+              "text-align"
+              "float"
+              "display"
+              "position"
+              "overflow"
+              "z-index"
+              "white-space"
+              "vertical-align"
+              "cursor"
+              "flex"
+              "flex-direction"
+              "justify-content"
+              "align-items"
+              "grid-template-columns"
+              "line-height"
+            ];
+            usedBadProps = lib.filter (p: lib.hasInfix "${p}:" cssText) unsupportedCssProps;
+          in
+          if usedBadProps != [ ] then
+            throw ''
+              waybar.css uses CSS propert${if builtins.length usedBadProps == 1 then "y" else "ies"} GTK's CSS doesn't support: ${lib.concatStringsSep ", " usedBadProps}
+              GTK only implements a subset of real CSS - see https://docs.gtk.org/gtk4/css-properties.html
+            ''
+          else
+            {
+              text = cssText;
+              target = "${config.xdg.configHome}/waybar/style.css";
+            };
       };
     };
   };

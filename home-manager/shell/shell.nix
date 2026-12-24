@@ -25,7 +25,11 @@ in
         mime = "xdg-mime query filetype";
         mkdir = "mkdir -p";
         mount = "mount --mkdir";
-        open = "xdg-open";
+        # setsid -f forks it into its own session before exec'ing, so it's
+        # detached from the shell's process group and doesn't die with the
+        # terminal (Ctrl+C or closing the window) - plain xdg-open stays
+        # attached and gets killed along with it.
+        open = "setsid -f xdg-open >/dev/null 2>&1";
         py = "python";
         l = "eza -lag --group-directories-first --git";
         watchl = "hwatch eza -lag --group-directories-first --git";
