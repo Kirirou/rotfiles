@@ -103,6 +103,54 @@ lib.mkIf cfg.enable {
         '';
       };
 
+      io-load = pkgs.writeShellApplication {
+        name = "io-load";
+        runtimeInputs = with pkgs; [ gawk coreutils util-linux ];
+        text = ''
+          #!/usr/bin/env bash
+
+          # /proc/diskstats reads are just an in-kernel counter file (no
+          # slow hardware bus like ddcutil's I2C), so a single run is cheap -
+          # but still guard with a non-blocking lock so if waybar's interval
+          # ever outpaces a slow run, instances can't stack up into the same
+          # pile-up-and-lag pattern brightness-ddc had to work around.
+          exec {lock_fd}<>"''${XDG_RUNTIME_DIR:-/tmp}/io-load.lock"
+          flock -n "$lock_fd" || exit 0
+
+          # /proc/diskstats field 13 ("time spent doing I/Os", ms) is the
+          # same counter iostat derives %util from: delta over a fixed
+          # wall-clock window, divided by that window in ms. Restrict to
+          # whole physical disks (sdX, nvmeXnY) - skip partitions, loop,
+          # dm-, zram - so a saturated member of a mirror shows up
+          # directly instead of being averaged away.
+          declare -A before
+          while read -r _ _ name ticks; do
+            before["$name"]=$ticks
+          done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13}' /proc/diskstats)
+
+          sleep 1
+
+          busiest_name=""
+          busiest_pct=0
+          while read -r _ _ name ticks; do
+            prev=''${before[$name]:-$ticks}
+            delta=$((ticks - prev))
+            pct=$((delta / 10))
+            [ "$pct" -gt 100 ] && pct=100
+            if [ "$pct" -gt "$busiest_pct" ]; then
+              busiest_pct=$pct
+              busiest_name=$name
+            fi
+          done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13}' /proc/diskstats)
+
+          class="normal"
+          [ "$busiest_pct" -ge 70 ] && class="warning"
+          [ "$busiest_pct" -ge 90 ] && class="critical"
+
+          printf '{"text":"%s%% %s","class":"%s","tooltip":"busiest disk: %s at %s%% util"}\n' \
+            "$busiest_pct" "$busiest_name" "$class" "$busiest_name" "$busiest_pct"
+        '';
+      };
     };
 
     waybar.config =
@@ -211,6 +259,13 @@ lib.mkIf cfg.enable {
           tooltip = false;
         };
 
+        "custom/io" = {
+          format = "󰋊 {}";
+          interval = 2;
+          return-type = "json";
+          exec = "${lib.getExe config.custom.shell.packages.io-load}";
+        };
+
 
         idle_inhibitor = lib.mkIf cfg.idle-inhibitor {
           format = "{icon}";
@@ -255,6 +310,7 @@ lib.mkIf cfg.enable {
         modules-right =
           [
             "hyprland/window"
+            "custom/io"
           ]
           ++ (lib.optional config.custom.battery.enable "battery")
           ++ [ "clock" ];
@@ -349,6 +405,13 @@ lib.mkIf cfg.enable {
 
                 ${mkModuleClassName "custom/nix"} {
                   font-size: 20px;
+                }
+
+                ${mkModuleClassName "custom/io"}.warning {
+                  color: {{color3}};
+                }
+                ${mkModuleClassName "custom/io"}.critical {
+                  color: {{color4}};
                 }
 
                 ${mkModuleClassName "hyprland/workspaces"} * {

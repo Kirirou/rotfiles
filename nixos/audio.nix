@@ -232,11 +232,24 @@ in {
       };
     };
 
-    custom.persist.home.directories = [
-      ".config/rncbc.org"
-      ".local/share/easyeffects"
-      ".config/easyeffects"
-    ];
+    custom.persist.home = {
+      directories = [
+        ".config/rncbc.org"
+        ".local/share/easyeffects"
+        ".config/easyeffects"
+      ];
+      # EasyEffects is Qt6/QML now (confirmed via ldd - Qt6Quick/Widgets,
+      # KF6BreezeIcons, qqc2-desktop-style, no GTK4/libadwaita left), and
+      # dropped GSettings/dconf entirely - there's no schema shipped in the
+      # package anymore, so the dconf "use-dark-theme" key in
+      # home-manager/programs/gtk.nix never did anything. The actual
+      # Preferences -> Style -> Window -> Color Scheme pick is a QSettings
+      # file at the *default* per-app path, a flat ~/.config/easyeffectsrc
+      # sibling to the easyeffects/ directory above - not covered by any
+      # persisted path, so it got wiped every boot and reset to the
+      # compiled-in default (Breeze Classic/white).
+      files = [ ".config/easyeffectsrc" ];
+    };
     environment.systemPackages = with pkgs; [
       sox
       alsa-lib

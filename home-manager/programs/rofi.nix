@@ -135,7 +135,18 @@ in
   custom.wallust.templates = lib.mkIf config.programs.rofi.enable {
     # default launcher
     "rofi.rasi" = {
-      text = fixupRofiThemesRasi "${rofiThemes}/launchers/type-${toString launcherType}/style-${toString launcherStyle}.rasi" "";
+      # The type-2/style-2 preset defaults to a 2-column grid, which halves
+      # the width available per entry - at this launcher's 500px window
+      # that's narrow enough to ellipsize long app names ("Minecraft
+      # Bedrock Launcher" -> "Minecraft Bedro…"), and two different entries
+      # sharing an icon become indistinguishable once both get cut to the
+      # same truncated prefix. Single column (same as rofi-menu.rasi/
+      # rofi-screenshot.rasi below) gives each entry the full window width.
+      text = fixupRofiThemesRasi "${rofiThemes}/launchers/type-${toString launcherType}/style-${toString launcherStyle}.rasi" ''
+        listview {
+          columns: 1;
+        }
+      '';
       target = "${config.xdg.cacheHome}/wallust/rofi.rasi";
     };
 

@@ -46,10 +46,6 @@ in
       show-warning = false;
     };
 
-    "com/github/wwmm/easyeffects" = {
-        use-dark-theme = true;
-    };
-    
     # set dark theme for gtk 4
     "org/gnome/desktop/interface" = {
       color-scheme = "prefer-dark";
