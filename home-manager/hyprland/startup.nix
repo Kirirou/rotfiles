@@ -38,6 +38,11 @@ in {
       hl.exec_cmd("${openOnWorkspace 3 "nix run nixpkgs#st fish"}")
       hl.exec_cmd("hyprctl eval 'hl.dispatch(hl.dsp.focus({workspace=1}))'")
       hl.exec_cmd("hyprctl eval 'hl.dispatch(hl.dsp.focus({workspace=4}))'")
+      -- one long-lived daemon, controlled live via `hyprctl hyprsunset
+      -- ...` IPC (see keybinds.nix) instead of being killed/respawned per
+      -- keypress - see the comment on the hyprsunset package in
+      -- default.nix for why that distinction matters here.
+      hl.exec_cmd("${lib.getExe pkgs.hyprsunset} &")
       hl.exec_cmd("${lib.getExe' pkgs.awww "awww-daemon"} &")
       hl.exec_cmd("sleep 1 && ${lib.getExe pkgs.awww} clear &")
       hl.exec_cmd("wallust theme base16-embers &")

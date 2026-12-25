@@ -22,8 +22,17 @@ in {
       };
 
       packages = with pkgs; [
-        # color temperature (SUPER+CTRL+a/s/d in keybinds.nix)
-        gammastep
+        # color temperature (SUPER+CTRL+a/s/d in keybinds.nix) - was
+        # gammastep (wlr-gamma-control-v1), swapped for hyprsunset
+        # (Hyprland's own hyprland-ctm-control-v1 protocol): gammastep had
+        # to be killed and respawned per keypress to change the
+        # temperature, and once killed via SIGTERM (not a clean protocol
+        # release) Hyprland never re-granted gamma control to a new
+        # client - worked once, then did nothing forever after. hyprsunset
+        # stays running as one long-lived daemon (started once in
+        # startup.nix) and is controlled live via `hyprctl hyprsunset ...`
+        # IPC, so it's never killed/respawned at all.
+        hyprsunset
 
         # clipboard history
         cliphist

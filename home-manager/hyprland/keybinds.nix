@@ -37,16 +37,26 @@ in
       hl.bind("SUPER + CTRL + Return", hl.dsp.exec_cmd("rofi -normal-window -show power-menu -font \"${config.custom.fonts.monospace} 14\" -modi power-menu:rofi-power-menu"))
       -- reset monitors
       hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("hypr-monitors"))
-      -- lighting: gammastep uses the wlr-gamma-control-v1 protocol (real
-      -- compositor-level gamma adjustment), not a GLSL post-process hack -
-      -- same approach as Mango's identical binds in mango/default.nix.
-      -- gammastep never exits on its own once it has the gamma-control
-      -- resource (confirmed via direct testing), so every bind kills any
-      -- existing instance first - otherwise two gammastep processes would
-      -- fight over the same resource on a second press.
-      hl.bind("SUPER + CTRL + a", hl.dsp.exec_cmd("sh -c 'pkill gammastep; exec ${lib.getExe pkgs.gammastep} -O 3000'"))
-      hl.bind("SUPER + CTRL + s", hl.dsp.exec_cmd("pkill gammastep"))
-      hl.bind("SUPER + CTRL + d", hl.dsp.exec_cmd("sh -c 'pkill gammastep; exec ${lib.getExe pkgs.gammastep} -O 2000'"))
+      -- lighting: was gammastep (wlr-gamma-control-v1), which had to be
+      -- killed and respawned per keypress to change temperature - and once
+      -- killed via SIGTERM (not a clean protocol release), Hyprland never
+      -- re-granted gamma control to a new client (confirmed via direct
+      -- testing: worked once, then every later press did nothing). Swapped
+      -- to hyprsunset (Hyprland's own hyprland-ctm-control-v1 protocol):
+      -- one long-lived daemon started once in startup.nix, controlled live
+      -- here via `hyprctl hyprsunset` IPC instead of kill/respawn, so the
+      -- protocol connection is never torn down. hyprland-ctm-control-v1 is
+      -- Hyprland-specific, so this doesn't carry over to Mango's identical
+      -- binds in mango/default.nix - those still use gammastep/
+      -- wlr-gamma-control-v1 and are a separate (and so far unconfirmed
+      -- whether affected) issue.
+      -- `hyprctl hyprsunset temperature` with no argument is a getter (confirmed
+      -- live: returns the currently-set value, eg. "6000") - used here to step
+      -- by +-200K from wherever it currently is, clamped to [1000, 6000]
+      -- (6000 is hyprsunset's own neutral/no-filter default).
+      hl.bind("SUPER + CTRL + a", hl.dsp.exec_cmd("sh -c 'cur=$(hyprctl hyprsunset temperature); [[ $cur =~ ^[0-9]+$ ]] || cur=6000; new=$((cur - 200)); [ $new -lt 1000 ] && new=1000; hyprctl hyprsunset temperature $new'"))
+      hl.bind("SUPER + CTRL + s", hl.dsp.exec_cmd("hyprctl hyprsunset identity"))
+      hl.bind("SUPER + CTRL + d", hl.dsp.exec_cmd("sh -c 'cur=$(hyprctl hyprsunset temperature); [[ $cur =~ ^[0-9]+$ ]] || cur=6000; new=$((cur + 200)); [ $new -gt 6000 ] && new=6000; hyprctl hyprsunset temperature $new'"))
       -- focus
       hl.bind("SUPER + h", hl.dsp.focus({ direction = "left" }))
       hl.bind("SUPER + l", hl.dsp.focus({ direction = "right" }))

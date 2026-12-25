@@ -103,6 +103,181 @@ lib.mkIf cfg.enable {
         '';
       };
 
+      io-culprit = pkgs.writeShellApplication {
+        name = "io-culprit";
+        runtimeInputs = with pkgs; [
+          gawk
+          coreutils
+        ];
+        text = ''
+          #!/usr/bin/env bash
+
+          # Same /proc/[pid]/io delta technique as before, but now keyed by
+          # process *name* (not raw pid - short-lived pids, eg. browser tab
+          # processes, would otherwise each start a fresh "busiest" contest
+          # from zero and never reveal who's sustained) and fed into a
+          # decaying running sum that persists across polls in a state file,
+          # instead of judging each 1s snapshot in isolation. Every poll:
+          # decay the existing sum by 1/60 then add this poll's delta. That
+          # makes a process that's been steadily writing for a while clearly
+          # outrank brief blips (their contribution decays away in roughly
+          # a minute), while a genuine one-off spike still shows up
+          # immediately since it's added in full the instant it happens -
+          # one number answers both "who's sustained" and "who's spiking".
+          state_dir="''${XDG_RUNTIME_DIR:-/tmp}"
+          state_file="$state_dir/io-culprit.state"
+          exec {lock_fd}<>"$state_dir/io-culprit.lock"
+          flock -n "$lock_fd" || exit 0
+
+          decay_n=60
+
+          declare -A prev_abs_r prev_abs_w cum_r cum_w
+          prev_ts=0
+          if [ -f "$state_file" ]; then
+            # process names can contain spaces (eg. browser content
+            # processes show up as "Isolated Web Co") - `read` can't know
+            # where such a name ends unless it's the *last* field, so the
+            # on-disk record order is "C <r> <w> <name>", not "name first"
+            # like the P (pid-keyed, never has spaces) records below.
+            # guard every numeric field with a digit check before use - a
+            # state file from a previous build with a different field
+            # order (this has already happened once across a deploy) would
+            # otherwise silently load a process name into a byte-count slot,
+            # which then blows up as "<name>: unbound variable" the next
+            # time it hits arithmetic. Skip anything that doesn't look like
+            # a plain non-negative integer instead of trusting the on-disk
+            # format - worst case is just losing one stale line, not a
+            # crashing module.
+            is_int='^[0-9]+$'
+            while read -r kind a b c; do
+              case "$kind" in
+                T) [[ $a =~ $is_int ]] && prev_ts=$a ;;
+                P) [[ $b =~ $is_int && $c =~ $is_int ]] && { prev_abs_r[$a]=$b; prev_abs_w[$a]=$c; } ;;
+                C) [[ $a =~ $is_int && $b =~ $is_int ]] && { cum_r[$c]=$a; cum_w[$c]=$b; } ;;
+              esac
+            done <"$state_file"
+          fi
+
+          now=$(date +%s)
+          elapsed=$(( now - prev_ts ))
+          [ "$elapsed" -le 0 ] && elapsed=1
+
+          declare -A cur_abs_r cur_abs_w tick_delta_r tick_delta_w
+          for f in /proc/[0-9]*/io; do
+            pid="''${f#/proc/}"
+            pid="''${pid%/io}"
+            read -r rbytes wbytes < <(awk '/^read_bytes:/{r=$2} /^write_bytes:/{w=$2} END{print r+0, w+0}' "$f" 2>/dev/null) || continue
+            [ -z "''${rbytes:-}" ] && continue
+            name="$(tr -d '\0' < "/proc/$pid/comm" 2>/dev/null)" || continue
+            cur_abs_r[$pid]=$rbytes
+            cur_abs_w[$pid]=$wbytes
+
+            prev_r="''${prev_abs_r[$pid]:-$rbytes}"
+            prev_w="''${prev_abs_w[$pid]:-$wbytes}"
+            delta_r=$(( rbytes - prev_r ))
+            delta_w=$(( wbytes - prev_w ))
+            [ "$delta_r" -lt 0 ] && delta_r=0
+            [ "$delta_w" -lt 0 ] && delta_w=0
+            tick_delta_r[$name]=$(( ''${tick_delta_r[$name]:-0} + delta_r ))
+            tick_delta_w[$name]=$(( ''${tick_delta_w[$name]:-0} + delta_w ))
+          done
+
+          # decay every name we've ever seen, including ones not present
+          # this tick (so a process that just exited fades out over the
+          # next minute instead of vanishing or freezing in place)
+          for name in "''${!cum_r[@]}" "''${!cum_w[@]}"; do
+            cum_r[$name]=$(( ''${cum_r[$name]:-0} - ''${cum_r[$name]:-0} / decay_n ))
+            cum_w[$name]=$(( ''${cum_w[$name]:-0} - ''${cum_w[$name]:-0} / decay_n ))
+          done
+          for name in "''${!tick_delta_r[@]}" "''${!tick_delta_w[@]}"; do
+            cum_r[$name]=$(( ''${cum_r[$name]:-0} + ''${tick_delta_r[$name]:-0} ))
+            cum_w[$name]=$(( ''${cum_w[$name]:-0} + ''${tick_delta_w[$name]:-0} ))
+          done
+
+          # prune noise floor so the state file doesn't grow forever
+          for name in "''${!cum_r[@]}"; do
+            if [ "''${cum_r[$name]}" -lt 1024 ] && [ "''${cum_w[$name]:-0}" -lt 1024 ]; then
+              unset -v "cum_r[$name]" "cum_w[$name]"
+            fi
+          done
+
+          {
+            printf 'T %s\n' "$now"
+            for pid in "''${!cur_abs_r[@]}"; do
+              printf 'P %s %s %s\n' "$pid" "''${cur_abs_r[$pid]}" "''${cur_abs_w[$pid]}"
+            done
+            for name in "''${!cum_r[@]}"; do
+              printf 'C %s %s %s\n' "''${cum_r[$name]}" "''${cum_w[$name]:-0}" "$name"
+            done
+          } >"$state_file"
+
+          leader=""
+          leader_cum=-1
+          for name in "''${!cum_r[@]}"; do
+            total=$(( ''${cum_r[$name]} + ''${cum_w[$name]:-0} ))
+            if [ "$total" -gt "$leader_cum" ]; then
+              leader_cum=$total
+              leader=$name
+            fi
+          done
+
+          if [ -z "$leader" ]; then
+            printf '{"text":"idle","tooltip":"no sustained disk I/O from any process right now"}\n'
+            exit 0
+          fi
+
+          rate_r=$(( ''${tick_delta_r[$leader]:-0} / elapsed / 1000000 ))
+          rate_w=$(( ''${tick_delta_w[$leader]:-0} / elapsed / 1000000 ))
+          cum_r_mb=$(( ''${cum_r[$leader]:-0} / 1000000 ))
+          cum_w_mb=$(( ''${cum_w[$leader]:-0} / 1000000 ))
+
+          printf '{"text":"%s r%s|w%sMB (r%s|w%s MB/s)","tooltip":"%s: ~r%s|w%sMB sustained (decaying ~1/min), r%s|w%s MB/s this second - the current top disk I/O consumer"}\n' \
+            "$leader" "$cum_r_mb" "$cum_w_mb" "$rate_r" "$rate_w" \
+            "$leader" "$cum_r_mb" "$cum_w_mb" "$rate_r" "$rate_w"
+        '';
+      };
+
+      hotspot-status = pkgs.writeShellApplication {
+        name = "hotspot-status";
+        runtimeInputs = with pkgs; [
+          hostapd
+          gawk
+          findutils
+        ];
+        text = ''
+          #!/usr/bin/env bash
+
+          # Discover the radio interface rather than hardcoding it (eg.
+          # "wlp2s0") - hostapd creates one control-socket file per active
+          # radio under /run/hostapd, alongside its .hostapd.conf/.mac.allow/
+          # .mac.deny files (which all have a dot, the socket doesn't).
+          iface="$(find /run/hostapd -mindepth 1 -maxdepth 1 -type s -printf '%f\n' 2>/dev/null | head -1)"
+
+          if [ -z "$iface" ]; then
+            printf '{"text":"hotspot off","class":"normal"}\n'
+            exit 0
+          fi
+
+          # Deliberately never reads/prints ssid[0] here - this shows up in
+          # screenshots, and the network name isn't something to broadcast
+          # in those. Channel + connected-device count is the useful part
+          # for an at-a-glance status anyway.
+          status="$(hostapd_cli -i "$iface" status 2>/dev/null)"
+          state="$(awk -F= '/^state=/{print $2}' <<<"$status")"
+          channel="$(awk -F= '/^channel=/{print $2}' <<<"$status")"
+          num="$(awk -F= '/^num_sta\[0\]=/{print $2}' <<<"$status")"
+
+          if [ "$state" != "ENABLED" ]; then
+            printf '{"text":"hotspot: %s","class":"warning","tooltip":"hostapd (%s) state: %s"}\n' \
+              "''${state:-unknown}" "$iface" "''${state:-unknown}"
+            exit 0
+          fi
+
+          printf '{"text":"ch%s (%s)","class":"normal","tooltip":"hotspot on %s: channel %s, %s device(s) connected"}\n' \
+            "''${channel:-?}" "''${num:-0}" "$iface" "''${channel:-?}" "''${num:-0}"
+        '';
+      };
+
       io-load = pkgs.writeShellApplication {
         name = "io-load";
         runtimeInputs = with pkgs; [
@@ -119,7 +294,12 @@ lib.mkIf cfg.enable {
           # but still guard with a non-blocking lock so if waybar's interval
           # ever outpaces a slow run, instances can't stack up into the same
           # pile-up-and-lag pattern brightness-ddc had to work around.
-          exec {lock_fd}<>"''${XDG_RUNTIME_DIR:-/tmp}/io-load.lock"
+          # which pool's line to print - each pool is its own waybar module
+          # (its own background pill, separated from the other pool) rather
+          # than both crammed into one module's text.
+          target_pool="''${1:?usage: io-load <zroot|wdc-blue>}"
+
+          exec {lock_fd}<>"''${XDG_RUNTIME_DIR:-/tmp}/io-load-''${target_pool}.lock"
           flock -n "$lock_fd" || exit 0
 
           # Raw kernel names (sdb, nvme0n1) don't say anything about which
@@ -148,15 +328,18 @@ lib.mkIf cfg.enable {
           done < <(zpool status -P 2>/dev/null)
 
           # /proc/diskstats field 13 ("time spent doing I/Os", ms) is the
-          # same counter iostat derives %util from: delta over a fixed
-          # wall-clock window, divided by that window in ms. Restrict to
-          # whole physical disks (sdX, nvmeXnY) - skip partitions, loop,
-          # dm-, zram - so a saturated member of a mirror shows up
-          # directly instead of being averaged away.
-          declare -A before
-          while read -r _ _ name ticks; do
-            before["$name"]=$ticks
-          done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13}' /proc/diskstats)
+          # same counter iostat derives %util from. Fields 6/10 are sectors
+          # read/written (always 512-byte units regardless of the device's
+          # real sector size - kernel convention), used for MB/s. Restrict
+          # to whole physical disks (sdX, nvmeXnY) - skip partitions, loop,
+          # dm-, zram - so a saturated member of a mirror shows up directly
+          # instead of being averaged away.
+          declare -A before_ticks before_rsec before_wsec
+          while read -r _ _ name ticks rsec wsec; do
+            before_ticks["$name"]=$ticks
+            before_rsec["$name"]=$rsec
+            before_wsec["$name"]=$wsec
+          done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13, $6, $10}' /proc/diskstats)
 
           sleep 1
 
@@ -167,42 +350,60 @@ lib.mkIf cfg.enable {
           # (or went blank at 0%). Always showing both means there's never
           # anything to switch between, so the text is the same length on
           # every single poll.
-          declare -A pool_max_pct
-          declare -A pool_max_dev
-          pool_max_pct[zroot]=-1
-          pool_max_pct[wdc-blue]=-1
+          # Track one "busiest disk" per pool (by ticks/%util) and report
+          # THAT disk's own byte counts alongside it - picking the %util
+          # max and the MB/s max independently (as this used to) let them
+          # come from two different mirror members (eg. zroot's mismatched
+          # NVMe+SATA pair), so a disk mid-flush/stall could show 100%
+          # ticks with near-zero bytes while the other member's real
+          # throughput got reported next to it - the % and the MB/s never
+          # describing the same disk, looking "unaligned".
+          declare -A pool_best_pct pool_best_r pool_best_w
+          for p in zroot wdc-blue; do
+            pool_best_pct[$p]=-1
+            pool_best_r[$p]=0
+            pool_best_w[$p]=0
+          done
 
-          while read -r _ _ name ticks; do
-            prev=''${before[$name]:-$ticks}
-            delta=$((ticks - prev))
-            pct=$((delta / 10))
-            [ "$pct" -gt 100 ] && pct=100
+          while read -r _ _ name ticks rsec wsec; do
             pool="''${pool_of[$name]:-}"
-            [[ -v pool_max_pct[$pool] ]] || continue
-            if [ "$pct" -gt "''${pool_max_pct[$pool]}" ]; then
-              pool_max_pct[$pool]=$pct
-              pool_max_dev[$pool]=$name
-            fi
-          done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13}' /proc/diskstats)
+            [[ -v pool_best_pct[$pool] ]] || continue
 
-          zroot_pct=''${pool_max_pct[zroot]}
-          [ "$zroot_pct" -lt 0 ] && zroot_pct=0
-          blue_pct=''${pool_max_pct[wdc-blue]}
-          [ "$blue_pct" -lt 0 ] && blue_pct=0
+            prev_ticks=''${before_ticks[$name]:-$ticks}
+            pct=$(( (ticks - prev_ticks) / 10 ))
+            [ "$pct" -gt 100 ] && pct=100
+
+            prev_rsec=''${before_rsec[$name]:-$rsec}
+            prev_wsec=''${before_wsec[$name]:-$wsec}
+            # keep raw byte deltas (not pre-divided MB ints) here - only
+            # the final chosen pool gets converted to a decimal MB/s figure
+            # at the very end, via awk since bash can't do float division
+            bytes_r=$(( (rsec - prev_rsec) * 512 ))
+            bytes_w=$(( (wsec - prev_wsec) * 512 ))
+
+            if [ "$pct" -gt "''${pool_best_pct[$pool]}" ]; then
+              pool_best_pct[$pool]=$pct
+              pool_best_r[$pool]=$bytes_r
+              pool_best_w[$pool]=$bytes_w
+            fi
+          done < <(awk '$3 ~ /^sd[a-z]+$/ || $3 ~ /^nvme[0-9]+n[0-9]+$/ {print $1, $2, $3, $13, $6, $10}' /proc/diskstats)
+
+          for p in zroot wdc-blue; do
+            [ "''${pool_best_pct[$p]}" -lt 0 ] && pool_best_pct[$p]=0
+          done
+
+          pct_raw="''${pool_best_pct[$target_pool]}"
+          bytes_r_raw="''${pool_best_r[$target_pool]}"
+          bytes_w_raw="''${pool_best_w[$target_pool]}"
+          mb_r="$(awk -v b="$bytes_r_raw" 'BEGIN{printf "%.1f", b/1000000}')"
+          mb_w="$(awk -v b="$bytes_w_raw" 'BEGIN{printf "%.1f", b/1000000}')"
 
           class="normal"
-          max_pct=$(( zroot_pct > blue_pct ? zroot_pct : blue_pct ))
-          [ "$max_pct" -ge 70 ] && class="warning"
-          [ "$max_pct" -ge 90 ] && class="critical"
+          [ "$pct_raw" -ge 70 ] && class="warning"
+          [ "$pct_raw" -ge 90 ] && class="critical"
 
-          # zero-pad, not space-pad: still fixed width, but doesn't leave a
-          # visible gap between the label and the number on low percentages
-          printf -v zroot_padded '%03d' "$zroot_pct"
-          printf -v blue_padded '%03d' "$blue_pct"
-
-          printf '{"text":"zroot:%s%%  wdc-blue:%s%%","class":"%s","tooltip":"zroot: %s at %s%% util  |  wdc-blue: %s at %s%% util"}\n' \
-            "$zroot_padded" "$blue_padded" "$class" \
-            "''${pool_max_dev[zroot]:-none}" "$zroot_pct" "''${pool_max_dev[wdc-blue]:-none}" "$blue_pct"
+          printf '{"text":"%s%% %s r%s|w%s mb/s","class":"%s","tooltip":"%s: %s%% util, %smb/s read, %smb/s write"}\n' \
+            "$pct_raw" "$target_pool" "$mb_r" "$mb_w" "$class" "$target_pool" "$pct_raw" "$mb_r" "$mb_w"
         '';
       };
     };
@@ -214,39 +415,13 @@ lib.mkIf cfg.enable {
         focusWorkspace = pkgs.writeShellScriptBin "hypr-focus-workspace" ''
           exec hyprctl eval "hl.dispatch(hl.dsp.focus({workspace=$1}))"
         '';
-      in
-      {
-        backlight = {
-          format = "{icon}   {percent}%";
-          format-icons = [
-            "󰃞"
-            "󰃟"
-            "󰃝"
-            "󰃠"
-          ];
-          # on-scroll-down = "${lib.getExe pkgs.brightnessctl} s 1%-";
-          # on-scroll-up = "${lib.getExe pkgs.brightnessctl} s +1%";
-        };
-
-        output = [ (lib.head displays).display_name_output ];
-
-        battery = lib.mkIf config.custom.battery.enable {
-          format = "{icon}    {capacity}%";
-          format-charging = "     {capacity}%";
-          format-icons = [
-            ""
-            ""
-            ""
-            ""
-            ""
-          ];
-          states = {
-            critical = 20;
-          };
-          tooltip = false;
-        };
-
-        clock = {
+        # one definition, used for both the modules-left and modules-right
+        # instance - "clock#right" is waybar's syntax for a second instance
+        # of the same module type, and becomes CSS selector "#clock.right"
+        # (see mkModuleClassName) so the two can be styled differently
+        # (only the right instance needs a left-side divider, and vice
+        # versa) without duplicating this whole config block.
+        clockSettings = {
           calendar = {
             actions = {
               on-click-right = "mode";
@@ -265,11 +440,36 @@ lib.mkIf cfg.enable {
           };
           format-alt = "󰥔 {:%H:%M:%S-%Z %Y-%m-%d}";
           format = "󰥔 {:%H:%M:%S 󰸗 %a, %d %b %Y} ";
-          # format = "󰥔   {:%H:%M}";
-          # format-alt = "  {:%a, %d %b %Y}";
           interval = 1;
           tooltip-format = "<tt><small>{calendar}</small></tt>";
         };
+      in
+      {
+        output = [ (lib.head displays).display_name_output ];
+
+        battery = lib.mkIf config.custom.battery.enable {
+          format = "{capacity}%";
+          format-charging = "{capacity}%";
+          states = {
+            critical = 20;
+          };
+          tooltip = false;
+        };
+        "battery#icon" = lib.mkIf config.custom.battery.enable {
+          format = "{icon}";
+          format-icons = [
+            ""
+            ""
+            ""
+            ""
+            ""
+          ];
+          format-charging = "";
+          tooltip = false;
+        };
+
+        clock = clockSettings;
+        "clock#right" = clockSettings;
 
         memory = {
           interval = 3;
@@ -286,23 +486,8 @@ lib.mkIf cfg.enable {
           format = "{temperatureC}°C ";
         };
 
-        "custom/nix" = {
-          format = "󱄅";
-          on-click = "hypr-wallpaper";
-          on-click-right = "wallpapers-select";
-          tooltip = false;
-        };
-
-        "custom/shade" = {
-          format = "";
-          on-click = "hyprshade toggle blue-light-filter";
-          # on-click-right = "hyprshade on vibrance";
-          on-click-right = "hyprshade toggle blue-light-filter2";
-          on-click-middle = "hyprshade off";
-          tooltip = false;
-        };
         "custom/brightness-ddc" = {
-          format = "󰃠 {}%";
+          format = "{}%";
           interval = 10;
           exec = "${lib.getExe config.custom.shell.packages.brightness-ddc} get";
           on-click-right = "${lib.getExe config.custom.shell.packages.brightness-ddc} set 100";
@@ -312,12 +497,44 @@ lib.mkIf cfg.enable {
           on-scroll-up = "${lib.getExe config.custom.shell.packages.brightness-ddc} up 20";
           tooltip = false;
         };
+        "custom/brightness-ddc-icon" = {
+          format = "󰃠";
+          tooltip = false;
+        };
 
-        "custom/io" = {
-          format = "󰋊 {}";
+        "custom/io-zroot" = {
+          format = "{}";
           interval = 1;
           return-type = "json";
-          exec = "${lib.getExe config.custom.shell.packages.io-load}";
+          exec = "${lib.getExe config.custom.shell.packages.io-load} zroot";
+        };
+        # the icon is its own module, glued right against its info module
+        # with zero gap - GTK can't put a CSS border between two halves of
+        # one label's text, so a real (non-text) divider line between the
+        # info and the icon needs an actual widget boundary there instead.
+        "custom/io-zroot-icon" = {
+          format = "󰋊";
+          tooltip = false;
+        };
+        "custom/io-wdc-blue" = {
+          format = "{}";
+          interval = 1;
+          return-type = "json";
+          exec = "${lib.getExe config.custom.shell.packages.io-load} wdc-blue";
+        };
+        "custom/io-wdc-blue-icon" = {
+          format = "󰋊";
+          tooltip = false;
+        };
+        "custom/io-culprit" = {
+          format = "{}";
+          interval = 1;
+          return-type = "json";
+          exec = "${lib.getExe config.custom.shell.packages.io-culprit}";
+        };
+        "custom/io-culprit-icon" = {
+          format = "󰋊";
+          tooltip = false;
         };
 
 
@@ -327,6 +544,17 @@ lib.mkIf cfg.enable {
             activated = alertSpan "";
             deactivated = "";
           };
+        };
+
+        "custom/hotspot" = {
+          format = "{}";
+          interval = 5;
+          return-type = "json";
+          exec = "${lib.getExe config.custom.shell.packages.hotspot-status}";
+        };
+        "custom/hotspot-icon" = {
+          format = "󰀂";
+          tooltip = false;
         };
 
         "hyprland/workspaces" = {
@@ -347,15 +575,16 @@ lib.mkIf cfg.enable {
         modules-center = [ "hyprland/workspaces"  ];
 
         modules-left = [
-          "clock" 
+          "clock"
           "memory"
           "temperature"
           "cpu"
           "network"
-          "backlight"
-          "custom/shade"
+          "network#icon"
+          "custom/hotspot"
+          "custom/hotspot-icon"
           "custom/brightness-ddc"
-          "custom/nix"
+          "custom/brightness-ddc-icon"
           "tray"
         ] ++ (lib.optional cfg.idle-inhibitor "idle_inhibitor") ++ [  ];
 
@@ -364,20 +593,31 @@ lib.mkIf cfg.enable {
         modules-right =
           [
             "hyprland/window"
-            "custom/io"
+            "custom/io-culprit"
+            "custom/io-culprit-icon"
+            "custom/io-zroot"
+            "custom/io-zroot-icon"
+            "custom/io-wdc-blue"
+            "custom/io-wdc-blue-icon"
           ]
-          ++ (lib.optional config.custom.battery.enable "battery")
-          ++ [ "clock" ];
+          ++ (lib.optionals config.custom.battery.enable [ "battery" "battery#icon" ])
+          ++ [ "clock#right" ];
 
         network =
           {
-            format-disconnected = alertSpan "󰖪    Offline";
+            format-disconnected = alertSpan "Offline";
             tooltip = false;
           }
           // (
             if config.custom.wifi.enable then
               {
-                format = "    {essid}";
+                # a plain "format" applies regardless of which connection
+                # type is actually live - this host is wired (eno1), wifi
+                # unmanaged/unused, so {essid} was always empty: icon with
+                # nothing after it. format-wifi/format-ethernet let waybar
+                # pick the right one for whatever's actually connected.
+                format-wifi = "{essid}";
+                format-ethernet = "{ifname}";
                 on-click = "${config.xdg.configHome}/rofi/rofi-wifi-menu";
                 # the zellij-terminal wrapper forwards args straight to
                 # `zellij terminal`, which treats a bare trailing word as a
@@ -385,6 +625,21 @@ lib.mkIf cfg.enable {
                 # actually run nmtui (same flag xdg-terminal-exec itself
                 # defaults to for an unlisted terminal, see terminal.nix)
                 on-click-right = "${config.custom.terminal.exec} -e nmtui";
+              }
+            else
+              { format-ethernet = ""; }
+          );
+
+        "network#icon" =
+          {
+            format-disconnected = alertSpan "󰖪";
+            tooltip = false;
+          }
+          // (
+            if config.custom.wifi.enable then
+              {
+                format-wifi = "";
+                format-ethernet = "󰈀";
               }
             else
               { format-ethernet = ""; }
@@ -419,8 +674,16 @@ lib.mkIf cfg.enable {
             '';
             mkModuleClassName =
               mod:
-              "#${
-                lib.replaceStrings
+              let
+                # "clock#right" is waybar's own syntax for a second instance
+                # of the same module type, and it renders as CSS id "#clock"
+                # plus class ".right" - not a literal second "#" in the
+                # selector - so that suffix needs splitting off before the
+                # usual hyprland/-prefix and "/" mangling, not run through it.
+                parts = lib.splitString "#" mod;
+                base = lib.head parts;
+                cls = if lib.length parts > 1 then lib.elemAt parts 1 else null;
+                idPart = lib.replaceStrings
                   [
                     "hyprland/"
                     "/"
@@ -429,8 +692,9 @@ lib.mkIf cfg.enable {
                     ""
                     "-"
                   ]
-                  mod
-              }";
+                  base;
+              in
+              "#${idPart}" + lib.optionalString (cls != null) ".${cls}";
             mkModulesCss =
               arr:
               lib.concatMapStringsSep "\n" (mod: ''
@@ -457,18 +721,16 @@ lib.mkIf cfg.enable {
                 ${mkModulesCss cfg.config.modules-right}
 
 
-                ${mkModuleClassName "custom/nix"} {
-                  font-size: 20px;
-                }
-
-                ${mkModuleClassName "custom/io"} {
-                  /* Both pool names/percentages are always shown (fixed
-                     text, nothing to switch between) - min-width is just a
-                     belt-and-suspenders guard against layout shift. The
-                     background/border set it apart as its own block - as
-                     plain text it blended into the window title and clock
-                     on either side. */
-                  min-width: 230px;
+                ${mkModuleClassName "memory"},
+                ${mkModuleClassName "temperature"},
+                ${mkModuleClassName "cpu"},
+                ${mkModuleClassName "tray"},
+                ${mkModuleClassName "idle_inhibitor"} {
+                  /* each gets its own background "pill" - a comma-separated
+                     selector list applies these declarations to each
+                     module independently, not one box spanning all of
+                     them. As plain text these blended into the window
+                     title/clock/each other on either side. */
                   background: rgba(255, 255, 255, 0.08);
                   border: 1px solid rgba(255, 255, 255, 0.15);
                   border-radius: 4px;
@@ -477,10 +739,61 @@ lib.mkIf cfg.enable {
                   margin-left: 4px;
                   margin-right: 4px;
                 }
-                ${mkModuleClassName "custom/io"}.warning {
+
+                /* every icon-bearing module got split into two adjacent
+                   modules (info + "-icon"/"#icon" companion) so the divider
+                   between the info and the icon can be a real border
+                   instead of a separator character - left half keeps the
+                   pill's left edge, right half (the icon) keeps the right
+                   edge, and they sit flush against each other (no gap) so
+                   together they still read as one pill, just with a
+                   distinct border-left on the right half acting as the
+                   visible divider line. */
+                ${mkModuleClassName "network"},
+                ${mkModuleClassName "custom/hotspot"},
+                ${mkModuleClassName "custom/brightness-ddc"},
+                ${mkModuleClassName "battery"},
+                ${mkModuleClassName "custom/io-zroot"},
+                ${mkModuleClassName "custom/io-wdc-blue"},
+                ${mkModuleClassName "custom/io-culprit"} {
+                  background: rgba(255, 255, 255, 0.08);
+                  border: 1px solid rgba(255, 255, 255, 0.15);
+                  border-right: none;
+                  border-top-right-radius: 0;
+                  border-bottom-right-radius: 0;
+                  border-top-left-radius: 4px;
+                  border-bottom-left-radius: 4px;
+                  padding-left: 10px;
+                  padding-right: 6px;
+                  margin-left: 4px;
+                  margin-right: 0;
+                }
+
+                ${mkModuleClassName "network#icon"},
+                ${mkModuleClassName "custom/hotspot-icon"},
+                ${mkModuleClassName "custom/brightness-ddc-icon"},
+                ${mkModuleClassName "battery#icon"},
+                ${mkModuleClassName "custom/io-zroot-icon"},
+                ${mkModuleClassName "custom/io-wdc-blue-icon"},
+                ${mkModuleClassName "custom/io-culprit-icon"} {
+                  background: rgba(255, 255, 255, 0.08);
+                  border: 1px solid rgba(255, 255, 255, 0.15);
+                  border-top-left-radius: 0;
+                  border-bottom-left-radius: 0;
+                  border-top-right-radius: 4px;
+                  border-bottom-right-radius: 4px;
+                  padding-left: 8px;
+                  padding-right: 10px;
+                  margin-left: 0;
+                  margin-right: 4px;
+                }
+
+                ${mkModuleClassName "custom/io-zroot"}.warning,
+                ${mkModuleClassName "custom/io-wdc-blue"}.warning {
                   color: {{color3}};
                 }
-                ${mkModuleClassName "custom/io"}.critical {
+                ${mkModuleClassName "custom/io-zroot"}.critical,
+                ${mkModuleClassName "custom/io-wdc-blue"}.critical {
                   color: {{color4}};
                 }
 
@@ -517,6 +830,39 @@ lib.mkIf cfg.enable {
                   ${mkModuleClassName (lib.last cfg.config.modules-right)} {
                     padding-right: 0;
                     margin-right: ${margin};
+                  }
+                ''
+              +
+                # Comes after the outermost-module block above (which also
+                # targets bare "#clock", since clock is head-of-left) so
+                # these win for every property they set. Only inward-facing
+                # sides get a divider - the left (modules-left) instance's
+                # outward/screen-edge side is its left, so only its right
+                # gets a border+padding; the right (modules-right,
+                # "clock#right") instance is the mirror image. "#clock" on
+                # its own would match *both* instances (CSS ids don't care
+                # about extra classes), so the right instance needs its own
+                # more-specific "#clock.right" rule to flip which side gets
+                # the divider instead of inheriting the left instance's.
+                ''
+                  ${mkModuleClassName "clock"} {
+                    /* thin edge, not the boxed/background "pill" look the
+                       other modules get - keeps clock plain but still
+                       clearly separated from whatever pill sits next to it */
+                    padding-left: 0;
+                    padding-right: 12px;
+                    margin-left: ${margin};
+                    margin-right: ${margin};
+                    border-left: none;
+                    border-right: 2px solid rgba(255, 255, 255, 0.35);
+                  }
+                  ${mkModuleClassName "clock#right"} {
+                    padding-left: 12px;
+                    padding-right: 0;
+                    margin-left: ${margin};
+                    margin-right: ${margin};
+                    border-left: 2px solid rgba(255, 255, 255, 0.35);
+                    border-right: none;
                   }
                 '';
             # GTK's CSS is only a subset of real CSS - these look valid but

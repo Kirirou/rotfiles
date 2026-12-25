@@ -102,21 +102,44 @@ in {
     };
 
     custom.shell.packages = {
-      zfs-destroy-dataset-snapshots = ''
-        for i in $(zfs list -t snapshot "$1" -H | awk '{print $1}' | grep autosnap); do 
-            echo WILL DESTROY: "$i"
-        done
+      zfs-destroy-dataset-snapshots = pkgs.writeShellApplication {
+        name = "zfs-destroy-dataset-snapshots";
+        runtimeInputs = [ pkgs.fzf ];
+        text = ''
+          if [ "$#" -ne 1 ]; then
+            echo "usage: zfs-destroy-dataset-snapshots <dataset>" >&2
+            exit 1
+          fi
+          dataset="$1"
 
-        # Ask for confirmation
-        read -r -p "Are you sure you want to destroy these snapshots? (y/n): " confirm
-        if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
-            for i in $(zfs list -t snapshot "$1" -H | awk '{print $1}' | grep autosnap); do 
-                sudo zfs destroy "$i"
+          mapfile -t snapshots < <(zfs list -t snapshot "$dataset" -H -o name | grep autosnap)
+          if [ "''${#snapshots[@]}" -eq 0 ]; then
+            echo "No autosnap snapshots found for $dataset."
+            exit 0
+          fi
+
+          mapfile -t selected < <(printf '%s\n' "''${snapshots[@]}" | fzf --multi \
+            --header="TAB: toggle one | Ctrl-A: select all | Ctrl-D: deselect all | Enter: confirm" \
+            --bind="ctrl-a:select-all" \
+            --bind="ctrl-d:deselect-all")
+          if [ "''${#selected[@]}" -eq 0 ]; then
+            echo "Nothing selected, cancelled."
+            exit 0
+          fi
+
+          echo "WILL DESTROY:"
+          printf '  %s\n' "''${selected[@]}"
+
+          read -r -p "Are you sure you want to destroy these snapshots? (y/n): " confirm
+          if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
+            for i in "''${selected[@]}"; do
+              sudo zfs destroy "$i"
             done
-        else
+          else
             echo "Operation cancelled."
-        fi
-      '';
+          fi
+        '';
+      };
     };
 
     # add bookmarks for gtk
