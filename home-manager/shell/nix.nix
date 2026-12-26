@@ -69,6 +69,13 @@ in {
           mv "$live" "$persisted"
         }
 
+        # No stderr redirect here on purpose - this used to be `2>/dev/null`,
+        # which meant any real failure (eg. a new file not yet `git add`ed,
+        # which flakes can't see at all) left $json empty and silently
+        # aborted persist-migrate (and with it, the rest of nsw, which calls
+        # this first) under set -e with zero visible error text - "nsw does
+        # nothing" with no clue why. Letting the real nix error print is
+        # strictly more useful than a silent no-op.
         json=$(nix eval --json ".#nixosConfigurations.${host}.config" --apply '
           c: {
             rootFiles = c.custom.persist.root.files;
@@ -78,7 +85,7 @@ in {
             homeDirs = c.custom.persist.home.directories ++ c.hm.custom.persist.home.directories;
             homeCache = c.hm.custom.persist.home.cache;
           }
-        ' 2>/dev/null)
+        ')
 
         while IFS= read -r p; do migrate "$p" "/persist$p"; done \
           < <(echo "$json" | jq -r '.rootFiles[], .rootDirs[]')

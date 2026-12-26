@@ -1,0 +1,164 @@
+--- a/zathura/zathura.h
++++ b/zathura/zathura.h
+@@ -235,6 +235,18 @@
+   } shortcut;
+ 
+   /**
++   * Smooth-scroll animation state (see position_set_animated())
++   */
++  struct {
++    guint tick_id;     /**< Active gtk_widget_add_tick_callback() id, or 0 */
++    gint64 start_time; /**< Frame-clock time the current animation began */
++    double start_x;    /**< Position animating from (X) */
++    double start_y;    /**< Position animating from (Y) */
++    double target_x;   /**< Position animating to (X) */
++    double target_y;   /**< Position animating to (Y) */
++  } scroll_animation;
++
++  /**
+    * Storage for gestures.
+    */
+   struct {
+@@ -442,6 +454,19 @@
+ bool position_set(zathura_t* zathura, double position_x, double position_y);
+ 
+ /**
++ * Animate the document position to the given coordinates over a short,
++ * fixed duration instead of jumping there instantly. Falls back to a plain
++ * position_set() for the auto-compute sentinel (a negative coordinate) since
++ * there's no concrete target to animate towards.
++ *
++ * @param zathura The zathura session
++ * @param position_x X coordinate
++ * @param position_y Y coordinate
++ * @return If no error occurred true, otherwise false, is returned.
++ */
++bool position_set_animated(zathura_t* zathura, double position_x, double position_y);
++
++/**
+  * Refresh the page view
+  *
+  * @param zathura Zathura session
+--- a/zathura/zathura.c
++++ b/zathura/zathura.c
+@@ -1714,6 +1714,89 @@
+   return true;
+ }
+ 
++/* how long a scroll animation takes, in milliseconds */
++#define SCROLL_ANIMATION_DURATION_MS 150
++
++/* cubic ease-out: fast start, gentle settle - avoids both the jarring
++ * instant teleport and an equally unnatural constant-speed glide */
++static double scroll_animation_ease(double t) {
++  const double f = t - 1.0;
++  return f * f * f + 1.0;
++}
++
++static gboolean scroll_animation_tick_cb(GtkWidget* UNUSED(widget), GdkFrameClock* frame_clock, gpointer data) {
++  zathura_t* zathura = data;
++
++  if (!zathura_has_document(zathura)) {
++    zathura->scroll_animation.tick_id = 0;
++    return G_SOURCE_REMOVE;
++  }
++
++  const gint64 now        = gdk_frame_clock_get_frame_time(frame_clock);
++  const double elapsed_ms = (double)(now - zathura->scroll_animation.start_time) / 1000.0;
++
++  double progress = elapsed_ms / SCROLL_ANIMATION_DURATION_MS;
++  if (progress >= 1.0) {
++    progress = 1.0;
++  }
++
++  const double eased = scroll_animation_ease(progress);
++  const double x = zathura->scroll_animation.start_x +
++                   (zathura->scroll_animation.target_x - zathura->scroll_animation.start_x) * eased;
++  const double y = zathura->scroll_animation.start_y +
++                   (zathura->scroll_animation.target_y - zathura->scroll_animation.start_y) * eased;
++
++  zathura_document_widget_set_position_x(zathura->ui.document_widget, x);
++  zathura_document_widget_set_position_y(zathura->ui.document_widget, y);
++  refresh_view(zathura);
++
++  if (progress >= 1.0) {
++    zathura->scroll_animation.tick_id = 0;
++    return G_SOURCE_REMOVE;
++  }
++
++  return G_SOURCE_CONTINUE;
++}
++
++bool position_set_animated(zathura_t* zathura, double position_x, double position_y) {
++  g_return_val_if_fail(zathura != NULL, false);
++
++  zathura_document_t* document = zathura_get_document(zathura);
++  if (document == NULL) {
++    return false;
++  }
++
++  /* negative values are position_set()'s "compute it for me" sentinel -
++   * there's no concrete target yet to animate towards, so defer to it */
++  if (position_x < 0 || position_y < 0) {
++    return position_set(zathura, position_x, position_y);
++  }
++
++  if (zathura_document_widget_mode_change_pending(zathura->ui.document_widget)) {
++    girara_debug("Handling position change while processing page mode change.");
++    return true;
++  }
++
++  if (zathura->scroll_animation.tick_id != 0) {
++    gtk_widget_remove_tick_callback(GTK_WIDGET(zathura->ui.document_widget), zathura->scroll_animation.tick_id);
++    zathura->scroll_animation.tick_id = 0;
++  }
++
++  zathura->scroll_animation.start_x  = zathura_document_widget_get_position_x(zathura->ui.document_widget);
++  zathura->scroll_animation.start_y  = zathura_document_widget_get_position_y(zathura->ui.document_widget);
++  zathura->scroll_animation.target_x = position_x;
++  zathura->scroll_animation.target_y = position_y;
++
++  GdkFrameClock* frame_clock = gtk_widget_get_frame_clock(GTK_WIDGET(zathura->ui.document_widget));
++  zathura->scroll_animation.start_time =
++      frame_clock != NULL ? gdk_frame_clock_get_frame_time(frame_clock) : g_get_monotonic_time();
++
++  zathura->scroll_animation.tick_id = gtk_widget_add_tick_callback(
++      GTK_WIDGET(zathura->ui.document_widget), scroll_animation_tick_cb, zathura, NULL);
++
++  return true;
++}
++
+ void zathura_inputbar_save_adjust_mode(zathura_t* zathura) {
+   g_return_if_fail(zathura != NULL);
+   if (zathura->ui.document_widget == NULL) {
+--- a/zathura/shortcuts.c
++++ b/zathura/shortcuts.c
+@@ -696,15 +696,15 @@
+ 
+   if (down) {
+     if (value < maxvalue - 1.0) {
+-      position_set(zathura, zathura_document_widget_get_position_x(zathura->ui.document_widget),
+-                   position_moved_by(vadj, step));
++      position_set_animated(zathura, zathura_document_widget_get_position_x(zathura->ui.document_widget),
++                            position_moved_by(vadj, step));
+     } else if (page + 1 < npag) {
+       page_set(zathura, page + 1);
+     }
+   } else {
+     if (value > lower + 1.0) {
+-      position_set(zathura, zathura_document_widget_get_position_x(zathura->ui.document_widget),
+-                   position_moved_by(vadj, -step));
++      position_set_animated(zathura, zathura_document_widget_get_position_x(zathura->ui.document_widget),
++                            position_moved_by(vadj, -step));
+     } else if (page > 0) {
+       page_set(zathura, page - 1);
+     }
+@@ -912,7 +912,7 @@
+     }
+   }
+ 
+-  position_set(zathura, pos_x, pos_y);
++  position_set_animated(zathura, pos_x, pos_y);
+   return false;
+ }
+ 

@@ -8,10 +8,6 @@ stdenvNoCC.mkDerivation (source
   // {
     version = "unstable-${source.date}";
 
-    buildInputs = [
-    ] ++ builtins.filter lib.attrsets.isDerivation (builtins.attrValues pkgs.nerd-fonts);
-
-
     installPhase = ''
       runHook preInstall
 

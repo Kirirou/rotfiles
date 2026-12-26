@@ -1,0 +1,62 @@
+--- a/crates/turborepo-cache/src/multiplexer.rs
++++ b/crates/turborepo-cache/src/multiplexer.rs
+@@ -183,10 +183,9 @@
+             install_result??;
+ 
+             return match http_result {
+-                Err(CacheError::ApiClientError(
+-                    box turborepo_api_client::Error::CacheDisabled { .. },
+-                    ..,
+-                )) => {
++                Err(CacheError::ApiClientError(ref e, ..))
++                    if matches!(**e, turborepo_api_client::Error::CacheDisabled { .. }) =>
++                {
+                     warn!("failed to put to http cache: cache disabled");
+                     self.should_use_http_cache.store(false, Ordering::Relaxed);
+                     Ok(())
+@@ -230,10 +229,9 @@
+         };
+ 
+         match http_result {
+-            Some(Err(CacheError::ApiClientError(
+-                box turborepo_api_client::Error::CacheDisabled { .. },
+-                ..,
+-            ))) => {
++            Some(Err(CacheError::ApiClientError(ref e, ..)))
++                if matches!(**e, turborepo_api_client::Error::CacheDisabled { .. }) =>
++            {
+                 warn!("failed to put to http cache: cache disabled");
+                 self.should_use_http_cache.store(false, Ordering::Relaxed);
+                 Ok(())
+--- a/crates/turborepo-cache/src/lib.rs
++++ b/crates/turborepo-cache/src/lib.rs
+@@ -5,7 +5,6 @@
+ //! gzipped tarballs.
+ 
+ #![feature(error_generic_member_access)]
+-#![feature(box_patterns)]
+ // miette's derive macro causes false positives for this lint
+ #![allow(unused_assignments)]
+ #![deny(clippy::all)]
+--- a/crates/turborepo-lsp/src/lib.rs
++++ b/crates/turborepo-lsp/src/lib.rs
+@@ -6,7 +6,6 @@
+ //! For more, see the [LSP specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
+ //! as well as the architecture documentation in `packages/turbo-vsc`.
+ 
+-#![feature(box_patterns)]
+ // miette's derive macro causes false positives for this lint
+ #![allow(unused_assignments)]
+ #![deny(clippy::all)]
+@@ -434,7 +433,10 @@
+
+             let daemon = match daemon {
+                 Ok(daemon) => daemon,
+-                Err(DaemonConnectorError::Handshake(box DaemonError::VersionMismatch(message))) => {
++                Err(DaemonConnectorError::Handshake(e)) if matches!(*e, DaemonError::VersionMismatch(_)) => {
++                    let DaemonError::VersionMismatch(message) = *e else {
++                        unreachable!("guarded above")
++                    };
+                     self.client
+                         .show_message(
+                             MessageType::ERROR,

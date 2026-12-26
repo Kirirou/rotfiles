@@ -154,11 +154,15 @@
           sysstat
           scrcpy
           # cmake
-          (python3.withPackages (
-            ps: with ps; [
-              # xdis
-            ]
-          ))
+          # Plain python3, not .withPackages - nothing here currently
+          # requests any extra packages (xdis below is commented out), and
+          # .withPackages's buildEnv wrapper hardcodes pkgs.python3.doc into
+          # its merged output regardless of what's requested - which is
+          # presently a broken build (upstream CPython 3.14.11's Sphinx doc
+          # build fails: FileNotFoundError on tools/static/search_scorer.js,
+          # not something in our control). Revert to .withPackages (ps: with
+          # ps; [ xdis ]) if/when an actual extra package is needed again.
+          python3
 
           glib
           gtk3

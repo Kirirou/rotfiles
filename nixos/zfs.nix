@@ -184,31 +184,28 @@ in
       };
     };
 
+    # Trimmed from hourly=24/daily=7/weekly=7/monthly=3 (2026-12-25): zroot
+    # was 94% full/74% fragmented, causing real txg_sync stalls (anything
+    # writing to zroot froze for ~2 minutes at a time) under normal write
+    # load, and 216G of its 851G used was pure snapshot-only overhead from
+    # this retention depth. Still keeps a real rollback window (a day of
+    # hourlies, a week of dailies), just not months of it.
     templates.backup = {
-        hourly = 24;
+        hourly = 6;
         daily = 7;
-        weekly = 7;
-        monthly = 3;
+        weekly = 2;
+        monthly = 1;
     };
 
     datasets = {
-      "zroot/persist" = {
-        use_template = [ "backup" ];
-        hourly = 24;
-        daily = 7;
-        weekly = 7;
-        monthly = 3;
-      };
+      # both datasets just inherit the template as-is - no per-dataset
+      # override needed since neither wants a different depth than backup's
+      # own default.
+      "zroot/persist".use_template = [ "backup" ];
       # Local-only protection (accidental delete, bad update, etc). Not
       # replicated off-pool anywhere - it's all regenerable Steam data, see
       # nixos/steam.nix for why.
-      "zroot/steam" = {
-        use_template = [ "backup" ];
-        hourly = 24;
-        daily = 7;
-        weekly = 7;
-        monthly = 3;
-      };
+      "zroot/steam".use_template = [ "backup" ];
     };
   };
 }

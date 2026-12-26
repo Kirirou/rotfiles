@@ -229,8 +229,15 @@
     ];
   };
 
-  # enable sysrq in case for kernel panic
-  # boot.kernel.sysctl."kernel.sysrq" = 1;
+  # enable sysrq in case of a hung/wedged system (eg. a GPU driver flip
+  # hang that wedges the compositor's event loop but leaves the kernel
+  # itself responsive) - these are handled directly by the kernel's raw
+  # keyboard driver, bypassing a stuck compositor the same way the power
+  # button's ACPI event does, letting you dump diagnostic state (Alt+SysRq+T
+  # for every task's backtrace, +W for just the blocked ones) or do a safe
+  # sync+remount-ro+reboot (the "REISUB" sequence) instead of a true power
+  # cut, which risks filesystem/ZFS corruption a clean sysrq reboot avoids.
+  boot.kernel.sysctl."kernel.sysrq" = 1;
 
   # enable opengl
   hardware.graphics = {

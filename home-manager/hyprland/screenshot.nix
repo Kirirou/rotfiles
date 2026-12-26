@@ -43,7 +43,7 @@ in {
           # hide-empty-text = true;
           # return-type = "json";
           on-click = "focal video --stop";
-          interval = 2; # poll every 2s
+          interval = 1;
         };
 
         modules-left = lib.mkBefore [ "custom/focal" ];

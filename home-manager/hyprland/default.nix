@@ -2,6 +2,7 @@
 let inherit (config.custom) displays display;
 in {
   imports = [
+    ./hang-watchdog.nix
     ./idle.nix
     ./keybinds.nix
     ./lock.nix
@@ -204,7 +205,6 @@ in {
         { match.class = "org.fcitx."; float = true; }
         { match.class = "fl64.exe"; float = true; }
         { match.class = "blender"; float = true; min_size = "1280 720"; }
-        { match.class = "anki"; float = true; }
         { match.class = "steam_app_2406770"; float = true; } # Bodycam
         # Bevy/winit apps on Wayland don't set a class by default, so title
         # is the only thing to match on - add one entry per project title.

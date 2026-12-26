@@ -163,7 +163,7 @@
 
   home = {
     packages = with pkgs; [
-      krita inkscape anki
+      krita inkscape
       teamspeak6-client
       guvcview
       love
